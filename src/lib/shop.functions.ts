@@ -315,6 +315,8 @@ async function createWebsiteOrder(data: WebsiteOrderInput, owner: { telegram_id:
       .eq("id", data.product_id)
       .maybeSingle();
     if (!product || !product.is_active) throw new Error("Product is not available");
+    const { supplierProductEnabled } = await import("@/lib/suppliers/visibility-guard.server");
+    if (!(await supplierProductEnabled(supabaseAdmin, product))) throw new Error("Product is not available");
     const chainSnapshot = await assertWebsiteMethod(data.payment_method);
 
     // Never accept a supplier order against a stale catalogue snapshot. Read

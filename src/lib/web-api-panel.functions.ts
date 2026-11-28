@@ -82,8 +82,10 @@ export const getWebApiPrices = createServerFn({ method: "GET" })
     if (!r) return { discount: 0, rows: [] as { name: string; retail: number; yours: number }[] };
     const { data: prods } = await db.from("products").select("id,name,price,api_price,flash_ends_at,flash_discount,supplier_id,delivery_type")
       .eq("is_active", true).is("owner_reseller_id", null).order("sort_order").limit(20);
+    const { onlyEnabledSupplierProducts } = await import("@/lib/suppliers/visibility-guard.server");
+    const visibleProducts = await onlyEnabledSupplierProducts(db, prods ?? []);
     const { apiUnitPrice } = await import("@/lib/reseller/core.server");
-    return { discount: Number(r.discount_percent ?? 0), rows: (prods ?? []).map((p: any) => ({ name: String(p.name), retail: Number(p.price ?? 0), yours: Number(apiUnitPrice(p, r)) })) };
+    return { discount: Number(r.discount_percent ?? 0), rows: visibleProducts.map((p: any) => ({ name: String(p.name), retail: Number(p.price ?? 0), yours: Number(apiUnitPrice(p, r)) })) };
   });
 
 export const getWebApiOrders = createServerFn({ method: "GET" })

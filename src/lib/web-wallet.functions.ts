@@ -65,6 +65,10 @@ export const purchaseWithWebWallet = createServerFn({ method: "POST" })
     }
     const { data: product } = await db.from("products").select("id,delivery_type,supplier_id,supplier_external_id,is_active").eq("id", data.product_id).maybeSingle();
     if (!product?.is_active) throw new Error("Product unavailable.");
+    if (product.supplier_id) {
+      const { supplierProductEnabled } = await import("@/lib/suppliers/visibility-guard.server");
+      if (!(await supplierProductEnabled(db, product))) throw new Error("Product unavailable.");
+    }
     if (product.delivery_type !== "manual" && product.supplier_id && product.supplier_external_id) {
       const { data: supplier } = await db.from("suppliers").select("*").eq("id", product.supplier_id).eq("is_enabled", true).maybeSingle();
       if (!supplier) throw new Error("Product unavailable.");

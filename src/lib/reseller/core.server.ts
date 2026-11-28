@@ -220,8 +220,9 @@ export async function catalogue(reseller: Reseller, channel: Channel) {
     (prods ?? []).map((p: any) => String(p.id)),
   );
 
-  const { guardVisibleProducts } = await import("@/lib/suppliers/visibility-guard.server");
-  const products = guardVisibleProducts(prods ?? [], "api")
+  const { guardVisibleProducts, onlyEnabledSupplierProducts } = await import("@/lib/suppliers/visibility-guard.server");
+  const visibleProducts = await onlyEnabledSupplierProducts(db, guardVisibleProducts(prods ?? [], "api"));
+  const products = visibleProducts
     .filter((p: any) => !p.category_id || allowed.has(p.category_id))
     .map((p: any) => publicProduct(p, reseller, counts, catName, customPrices[p.id]))
     // Same rule as the bot/website: out-of-stock products are hidden until restocked.
@@ -294,6 +295,8 @@ export async function singleProduct(reseller: Reseller, id: string) {
     .or(`owner_reseller_id.is.null,owner_reseller_id.eq.${reseller.id}`)
     .maybeSingle();
   if (!p) return null;
+  const { supplierProductEnabled } = await import("@/lib/suppliers/visibility-guard.server");
+  if (!(await supplierProductEnabled(db, p))) return null;
   // Stock from the exact stock_counters table (no stock_items scan); supplier
   // products use supplier_stock, so no count is needed for them. Category in parallel.
   const [stockRes, catRes, customMap] = await Promise.all([
@@ -362,6 +365,8 @@ export async function purchase(
     .eq("id", input.product_id)
     .maybeSingle();
   if (!p || !p.is_active) return { ok: false as const, status: 404, error: "Product not found" };
+  const { supplierProductEnabled } = await import("@/lib/suppliers/visibility-guard.server");
+  if (!(await supplierProductEnabled(db, p))) return { ok: false as const, status: 404, error: "Product not found" };
   // Buyer inputs are validated before any stock check, reservation or debit.
   const inputConfig = normalizeInputFields(p.customer_input_fields);
   if (!inputConfig.valid) return { ok: false as const, status: 409, code: "input_configuration_invalid", error: "Product temporarily unavailable" };

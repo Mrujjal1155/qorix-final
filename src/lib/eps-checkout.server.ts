@@ -15,6 +15,8 @@ export async function createEpsCheckout(data: { product_id: string; quantity: nu
       .eq("id", data.product_id)
       .maybeSingle();
     if (!product || !product.is_active) throw new Error("Product is not available");
+    const { supplierProductEnabled } = await import("@/lib/suppliers/visibility-guard.server");
+    if (!(await supplierProductEnabled(supabaseAdmin, product))) throw new Error("Product is not available");
 
     // Never sell a supplier item against a stale snapshot.
     if (product.supplier_id && product.supplier_external_id) {

@@ -370,6 +370,13 @@ async function drainNotificationEvents(sb: any, budget: { cards: number; until?:
         await sb.rpc("finish_stock_notification", { _id: item.id, _delivered: true, _error: null });
         continue;
       }
+      // A supplier can be switched off after an alert was queued. Do not send
+      // that product card or reseller event while its supplier remains disabled.
+      const { supplierProductEnabled } = await import("@/lib/suppliers/visibility-guard.server");
+      if (!(await supplierProductEnabled(sb, prod))) {
+        await sb.rpc("finish_stock_notification", { _id: item.id, _delivered: true, _error: null });
+        continue;
+      }
       const isFlashKind = item.kind === "flash" || item.kind === "flash_end";
       const send = async () => {
         if (item.kind === "removed") return await announceProductRemoved(prod, progress);

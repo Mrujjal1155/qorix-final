@@ -216,6 +216,8 @@ export const sendStillAvailableAlert = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: p } = await supabaseAdmin.from("products").select("id,is_active,supplier_id,supplier_stock").eq("id", data.productId).maybeSingle();
     if (!p || (p as any).is_active === false) throw new Error("Product is not active");
+    const { supplierProductEnabled } = await import("@/lib/suppliers/visibility-guard.server");
+    if (!(await supplierProductEnabled(supabaseAdmin, p))) throw new Error("Product is not active");
     let stock = 0;
     if ((p as any).supplier_id) stock = Number((p as any).supplier_stock ?? 0);
     else {

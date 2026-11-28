@@ -15,6 +15,8 @@ export async function createOxapayCheckout(data: { product_id: string; quantity:
       .eq("id", data.product_id)
       .maybeSingle();
     if (!product || !product.is_active) throw new Error("Product is not available");
+    const { supplierProductEnabled } = await import("@/lib/suppliers/visibility-guard.server");
+    if (!(await supplierProductEnabled(db, product))) throw new Error("Product is not available");
 
     if (product.supplier_id && product.supplier_external_id) {
       const { data: supplier } = await db.from("suppliers").select("*").eq("id", product.supplier_id).eq("is_enabled", true).maybeSingle();

@@ -41,8 +41,10 @@ export async function buildProductList(requestedOffset = 0, mode: ProductListMod
     loadSettings(),
     allRows("products", "id,name,price,emoji,telegram_custom_emoji_id,featured_rank,sort_order,supplier_id,supplier_stock,category_id", q => q.eq("is_active",true).is("owner_reseller_id",null).order("sort_order").order("id")),
   ]);
+  const { onlyEnabledSupplierProducts } = await import("@/lib/suppliers/visibility-guard.server");
+  const visibleProducts = await onlyEnabledSupplierProducts(db, prods);
   const memberships = await allRows("product_categories","product_id,category_id",q=>q.order("product_id").order("category_id"));
-  const catalogueRows = prods.map((p: any) => ({ ...p, categoryIds: (memberships ?? []).filter((m: any) => m.product_id === p.id).map((m: any) => m.category_id) }));
+  const catalogueRows = visibleProducts.map((p: any) => ({ ...p, categoryIds: (memberships ?? []).filter((m: any) => m.product_id === p.id).map((m: any) => m.category_id) }));
   const rows = selectListProducts<any>(catalogueRows, mode, categoryId, ids);
   const inhouseIds = rows.filter((p) => !p.supplier_id).map((p) => p.id);
   const inhouseStock = new Map<string, number>();
@@ -125,8 +127,10 @@ export async function productListOptions() {
     allRows("product_categories","product_id,category_id",q=>q.order("product_id").order("category_id")), loadSettings(),
   ]);
   for (const r of [categories,suppliers]) if (r.error) throw new Error(r.error.message);
+  const { onlyEnabledSupplierProducts } = await import("@/lib/suppliers/visibility-guard.server");
+  const visibleProducts = await onlyEnabledSupplierProducts(db, products);
   let savedCopy = null;
   try { savedCopy = Object.fromEntries(["all","category","selected","new"].map(mode => [mode, JSON.parse(settings[`product_list_copy_${mode}`] || "null")])); } catch {}
   const emojis = Object.fromEntries(PRODUCT_LIST_EMOJI_KEYS.map(k => [k.key, settings[productListSettingKey(k.key)] ?? ""]));
-  return { categories: categories.data ?? [], products: products.map((p: any) => ({...p,categoryIds: memberships.filter((m: any) => m.product_id === p.id).map((m: any) => m.category_id)})), suppliers: suppliers.data ?? [], emojis, savedCopy };
+  return { categories: categories.data ?? [], products: visibleProducts.map((p: any) => ({...p,categoryIds: memberships.filter((m: any) => m.product_id === p.id).map((m: any) => m.category_id)})), suppliers: suppliers.data ?? [], emojis, savedCopy };
 }

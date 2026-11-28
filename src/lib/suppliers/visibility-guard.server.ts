@@ -15,7 +15,33 @@ async function adminDb() {
   return supabaseAdmin as any;
 }
 
-type Row = { id?: string; name?: string; is_active?: boolean } & Record<string, any>;
+type Row = { id?: string; name?: string; is_active?: boolean; supplier_id?: string | null } & Record<string, any>;
+type SupplierRow = { supplier_id?: string | null };
+
+/** In-house products stay visible; supplier products require a currently enabled supplier. */
+export function filterEnabledSupplierProducts<T extends SupplierRow>(rows: T[], enabledIds: ReadonlySet<string>): T[] {
+  return rows.filter((row) => !row?.supplier_id || enabledIds.has(String(row.supplier_id)));
+}
+
+/** Fresh lookup on every catalogue request so switching a supplier off takes effect immediately. */
+export async function enabledSupplierIds(db: any): Promise<ReadonlySet<string>> {
+  const { data, error } = await db.from("suppliers").select("id").eq("is_enabled", true).limit(1000);
+  if (error) throw new Error("Product availability could not be verified");
+  return new Set(((data ?? []) as any[]).map((row) => String(row.id)));
+}
+
+export async function onlyEnabledSupplierProducts(db: any, rows: any[]): Promise<any[]> {
+  if (!rows.some((row) => Boolean(row?.supplier_id))) return rows;
+  return filterEnabledSupplierProducts(rows, await enabledSupplierIds(db));
+}
+
+export async function supplierProductEnabled<T extends SupplierRow>(db: any, row: T | null | undefined): Promise<boolean> {
+  if (!row) return false;
+  if (!row.supplier_id) return true;
+  const { data, error } = await db.from("suppliers").select("id").eq("id", row.supplier_id).eq("is_enabled", true).maybeSingle();
+  if (error) throw new Error("Product availability could not be verified");
+  return Boolean(data);
+}
 
 /** Filters out disabled rows and reports them. Never throws. */
 export function guardVisibleProducts<T extends Row>(rows: T[], surface: LeakSurface): T[] {

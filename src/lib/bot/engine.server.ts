@@ -1618,10 +1618,10 @@ async function menuProducts(): Promise<any[]> {
 }
 
 async function productsWithStock(includeOutOfStock = false) {
-  const [products, counts] = await Promise.all([menuProducts(), menuStockCounts()]);
-  // Safety net: a switched-off product must never reach the bot menu.
-  const { guardVisibleProducts } = await import("@/lib/suppliers/visibility-guard.server");
-  const rows = guardVisibleProducts(products ?? [], "bot")
+  const { enabledSupplierIds, filterEnabledSupplierProducts, guardVisibleProducts } = await import("@/lib/suppliers/visibility-guard.server");
+  const [products, counts, supplierIds] = await Promise.all([menuProducts(), menuStockCounts(), enabledSupplierIds(db)]);
+  // Safety net: switched-off products and disabled suppliers never reach the bot menu.
+  const rows = filterEnabledSupplierProducts(guardVisibleProducts(products ?? [], "bot"), supplierIds)
     .map((p: any) => ({
       ...p,
       stock: p.supplier_id ? Number(p.supplier_stock ?? 0) : (counts[p.id] ?? 0),
@@ -2134,8 +2134,10 @@ function countdown(iso?: string | null) {
 async function productView(productId: string, chatId?: number, websiteOwner: number | null = null) {
   const { data: raw } = await db.from("products").select("*").eq("id", productId).maybeSingle();
   const p: any = raw ? (await applyUserPrices(chatId, [raw]))[0] : raw;
-  // Products switched off in admin are hidden from the bot, exactly like the website.
+  // Products switched off directly or through their supplier are hidden everywhere.
   if (!p || p.is_active === false || p.owner_reseller_id) return null;
+  const { supplierProductEnabled } = await import("@/lib/suppliers/visibility-guard.server");
+  if (!(await supplierProductEnabled(db, p))) return null;
   const [{ count }, { count: soldCount }] = await Promise.all([
     db
       .from("stock_items")
@@ -2259,7 +2261,7 @@ async function writeCart(telegramId: number, cart: CartLine[]) {
 async function cartDetails(user: any) {
   const cart = readCart(user);
   if (!cart.length) return { lines: [] as any[], total: 0 };
-  const { data: products } = await db
+  const { data: rawProducts } = await db
     .from("products")
     .select("*")
     .eq("is_active", true)
@@ -2267,6 +2269,8 @@ async function cartDetails(user: any) {
       "id",
       cart.map((l) => l.product_id),
     );
+  const { onlyEnabledSupplierProducts } = await import("@/lib/suppliers/visibility-guard.server");
+  const products = await onlyEnabledSupplierProducts(db, rawProducts ?? []);
   const { data: stock } = await db.rpc("stock_counts", {
     _product_ids: cart.map((l) => l.product_id),
   });
@@ -6052,7 +6056,9 @@ async function userPricesFor(chatId: number | undefined, ids: string[]) {
 
 async function coTotals(meta: CoMeta, chatId?: number) {
   const ids = meta.items.map((i) => i.product_id);
-  const { data: products } = await db.from("products").select("*").eq("is_active", true).in("id", ids);
+  const { data: rawProducts } = await db.from("products").select("*").eq("is_active", true).in("id", ids);
+  const { onlyEnabledSupplierProducts } = await import("@/lib/suppliers/visibility-guard.server");
+  const products = await onlyEnabledSupplierProducts(db, rawProducts ?? []);
   const { bulkTiersFor, bulkUnit } = await import("@/lib/bulk-discount.server");
   const [bulk, custom] = await Promise.all([bulkTiersFor(ids, "bot"), userPricesFor(chatId, ids)]);
   const lines = meta.items
@@ -6191,6 +6197,12 @@ async function coPayView(chatId: number, websiteOwner: number | null = null) {
   const meta = await readCo(chatId);
   if (!meta) return await coView(chatId, websiteOwner);
   const { total, lines } = await coTotals(meta, chatId);
+  if (lines.length !== meta.items.length) {
+    return {
+      text: "⚠️ A product in this checkout is currently unavailable. Nothing was charged. Please start a new checkout.",
+      kb: [[uiBtn(await getSettings(), "com_shop", "shop:0")], [uiBtn(await getSettings(), "com_home", "home")]] as Button[][],
+    };
+  }
   const cfg = await binanceConfig();
   const settings = await getSettings();
   const user = await getUser(chatId);
@@ -6327,6 +6339,12 @@ async function fulfillCheckout(
 ) {
   let { lines, discount, total } = await coTotals(meta, chatId);
   let user = await getUser(chatId);
+  if (!depositId && lines.length !== meta.items.length) {
+    return {
+      text: "⚠️ A product in this checkout is currently unavailable. Nothing was charged. Please start a new checkout.",
+      kb: [[uiBtn(await getSettings(), "com_shop", "shop:0")], [uiBtn(await getSettings(), "com_home", "home")]] as Button[][],
+    };
+  }
   const awaitingRows: any[] = depositId
     ? ((
         await db
@@ -6340,10 +6358,12 @@ async function fulfillCheckout(
 
   let snapshotBlocked = false;
   if (depositId && verifiedAmount !== undefined) {
-    const { data: products, error } = await db.from("products").select("*")
+    const { data: rawProducts, error } = await db.from("products").select("*")
       .in("id", meta.items.map((item) => item.product_id));
     if (error) throw new Error("Checkout verification will retry.");
-    const snapshot = reservedCheckout(awaitingRows, products ?? [], meta.items);
+    const { onlyEnabledSupplierProducts } = await import("@/lib/suppliers/visibility-guard.server");
+    const products = await onlyEnabledSupplierProducts(db, rawProducts ?? []);
+    const snapshot = reservedCheckout(awaitingRows, products, meta.items);
     lines = snapshot.lines;
     total = snapshot.total;
     discount = snapshot.discount;
@@ -6931,8 +6951,10 @@ export async function notifyRestock(
 ) {
     const { data: p } = await db.from("products").select("*").eq("id", productId).maybeSingle();
     if (!p) throw new Error("Linked product no longer exists");
-    // Switched-off products are hidden everywhere, so no alerts go out for them.
+    // Products disabled directly or through their supplier never send customer alerts.
     if (p.is_active === false) return;
+    const { supplierProductEnabled } = await import("@/lib/suppliers/visibility-guard.server");
+    if (!(await supplierProductEnabled(db, p))) return;
     const settings = await getSettings();
 
     // Public channel post — runs even when nobody subscribed to the alert.
@@ -7117,15 +7139,18 @@ async function handleCallback(cq: any) {
 
   if (data.startsWith("notify:")) {
     const productId = data.slice("notify:".length);
+    const view = await productView(productId, chatId, websiteOwner);
+    if (!view) return;
     const msg = await toggleStockAlert(chatId, productId);
     await say(chatId, msg);
-    const view = await productView(productId, chatId, websiteOwner);
-    if (view) await showView(chatId, messageId, view, fromMedia);
+    await showView(chatId, messageId, view, fromMedia);
     return;
   }
 
   if (data.startsWith("qty:")) {
     const productId = data.split(":")[1]!;
+    const pv = await productView(productId, chatId);
+    if (!pv) return;
     const miCfg = await manualInputFor(productId);
     if (miCfg.kind !== "none" && miCfg.qty_per_line) {
       const { data: mp } = await db.from("products").select("delivery_type").eq("id", productId).maybeSingle();
@@ -7150,11 +7175,8 @@ async function handleCallback(cq: any) {
       [uiBtn(qs, "qty_back", `p:${productId}`)],
     ];
 
-    const pv = await productView(productId, chatId);
     const qtyHead = `${uiIconHtml(qs, "qty_title")} <b>${escapeHtml(uiText(qs, "qty_title"))}</b>`;
-    const head = pv
-      ? `${qtyHead}\n──────────────\n${pv.product.name}\nPrice: <b>${money(pv.product.price)}</b>\n\n<i>Choose how many you want — payment options come next.</i>`
-      : qtyHead;
+    const head = `${qtyHead}\n──────────────\n${pv.product.name}\nPrice: <b>${money(pv.product.price)}</b>\n\n<i>Choose how many you want — payment options come next.</i>`;
     await edit(head, kb);
     return;
   }
@@ -7257,7 +7279,11 @@ async function handleCallback(cq: any) {
       await edit(view.text, view.kb);
       return;
     }
-    const { total } = await coTotals(meta, chatId);
+    const { total, lines: currentLines } = await coTotals(meta, chatId);
+    if (currentLines.length !== meta.items.length) {
+      await edit("⚠️ A product in this checkout is currently unavailable. Nothing was charged. Please start a new checkout.", [[uiBtn(await getSettings(), "com_shop", "shop:0")]]);
+      return;
+    }
 
     if (method === "balance") {
       const fresh = await getUser(chatId);
@@ -7385,6 +7411,11 @@ async function handleCallback(cq: any) {
     const { data: p } = await db.from("products").select("*").eq("id", productId!).maybeSingle();
     const s = await getSettings();
     if (!p || p.is_active === false || p.owner_reseller_id || !p.preorder_enabled) {
+      await edit("⚠️ Pre-order is not available for this product right now.", [[uiBtn(s, "com_shop", "shop:0")]]);
+      return;
+    }
+    const { supplierProductEnabled } = await import("@/lib/suppliers/visibility-guard.server");
+    if (!(await supplierProductEnabled(db, p))) {
       await edit("⚠️ Pre-order is not available for this product right now.", [[uiBtn(s, "com_shop", "shop:0")]]);
       return;
     }
