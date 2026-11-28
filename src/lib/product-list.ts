@@ -8,6 +8,7 @@ export const PRODUCT_LIST_EMOJI_KEYS = [
   { key: "warranty", label: "Warranty", fallback: "🛡" },
   { key: "bulk", label: "Cheaper in bulk", fallback: "🔥" },
   { key: "order", label: "Order here", fallback: "🛒" },
+  { key: "shop", label: "Open the shop button", fallback: "🛒" },
 ] as const;
 export type ProductListEmojiKey = (typeof PRODUCT_LIST_EMOJI_KEYS)[number]["key"];
 export const productListSettingKey = (k: string) => `ui_icon_plist_${k}`;
@@ -26,12 +27,30 @@ export type ProductListSnapshot = {
 export type ProductListMode = "all" | "category" | "selected" | "new";
 export type ProductListCopy = { title: string; intro: string; instant: string; warranty: string; bulk: string; channel: string; updates: string; chat: string };
 export function defaultProductListCopy(mode: ProductListMode, name: string): ProductListCopy {
-  return { title: mode === "category" ? `${name} — PRODUCT LIST` : mode === "selected" ? "TOP SELLING PRODUCTS" : mode === "new" ? "🆕 FRESH ARRIVALS AT QORIX" : `${name} — PRICE LIST`,
+  return { title: mode === "category" ? `${name} — PRODUCT LIST` : mode === "selected" ? "TOP SELLING PRODUCTS" : mode === "new" ? "FRESH ARRIVALS AT QORIX" : `${name} — PRICE LIST`,
     intro: mode === "category" ? `${name} products — explore the latest prices below.` : mode === "new" ? "Brand-new products just landed in our store — limited stock, instant delivery. Grab yours before they're gone!" : "Explore our latest products and prices.",
     instant: "Instant delivery — pay and it arrives in seconds, any hour of the day.",
     warranty: "Covered by warranty — a problem gets replaced, not argued about.",
     bulk: "Cheaper in bulk — larger orders drop the unit price automatically at checkout.",
     channel: "https://t.me/qorixlab", updates: "", chat: "https://t.me/QORIXCHAT" };
+}
+
+/** The configurable title icon is the only icon; older saved New Products copy may still start with 🆕. */
+export function cleanProductListTitle(title: string) {
+  return title.replace(/^🆕\s*/, "").trim();
+}
+
+/** Shared by all four list modes so their shop button keeps identical artwork and colour. */
+export function buildProductListButton(input: Pick<ProductListSnapshot, "botUsername" | "emojis">) {
+  const bot = input.botUsername.replace(/^@/, "").trim();
+  if (!bot) return undefined;
+  const icon = parseEmoji(input.emojis["shop"], "🛒");
+  return {
+    text: icon.customId ? "Open the shop" : `${icon.glyph} Open the shop`,
+    url: `https://t.me/${bot}`,
+    style: "primary" as const,
+    ...(icon.customId ? { icon_custom_emoji_id: icon.customId } : {}),
+  };
 }
 
 export function selectListProducts<T extends { id: string; category_id?: string | null; categoryIds?: string[]; supplier_id?: string | null }>(rows: T[], mode: ProductListMode, categoryId?: string, ids: string[] = []) {
@@ -94,7 +113,7 @@ export function buildProductListMarkdown(input: {
   const bot = input.botUsername.replace(/^@/, "");
   const copy = input.copy;
   return [
-    `${e("title")} **${escapeMd(copy?.title ?? `${input.storeName} — PRICE LIST`)}**`,
+    `${e("title")} **${escapeMd(cleanProductListTitle(copy?.title ?? `${input.storeName} — PRICE LIST`))}**`,
     copy ? escapeMd(copy.intro) : `_${input.products.length} products available_`,
     "",
     "| PRODUCT | PRICE |",
@@ -117,5 +136,5 @@ export function buildProductListHtml(input: ProductListSnapshot) {
   const copy = input.copy ?? defaultProductListCopy("all", input.storeName);
   const rows = input.products.map(p => `<tr><td>${icon(p.custom_emoji_id ? `${p.custom_emoji_id}|${p.emoji || "📦"}` : p.emoji, "📦")} ${esc(p.name)}</td><td>${e("price")} ${formatUsd(p.price)}</td></tr>`).join("");
   const links = [["Official Channel", copy.channel], ["Update Group", copy.updates], ["General Chat", copy.chat]].filter(([, url]) => url).map(([label, url]) => `<a href="${esc(url ?? "")}">${label}</a>`).join(" · ");
-  return `<h3>${e("title")} ${esc(copy.title)}</h3><p>${esc(copy.intro)}</p><table bordered striped compact><tr><td><b>PRODUCT</b></td><td><b>PRICE</b></td></tr>${rows}</table><p>${e("instant")} ${esc(copy.instant)}</p><p>${e("warranty")} ${esc(copy.warranty)}</p><p>${e("bulk")} ${esc(copy.bulk)}</p><p>${e("order")} Order here → @${esc(input.botUsername.replace(/^@/, ""))}</p><p>${links}</p>`;
+  return `<h3>${e("title")} ${esc(cleanProductListTitle(copy.title))}</h3><p>${esc(copy.intro)}</p><table bordered striped compact><tr><td><b>PRODUCT</b></td><td><b>PRICE</b></td></tr>${rows}</table><p>${e("instant")} ${esc(copy.instant)}</p><p>${e("warranty")} ${esc(copy.warranty)}</p><p>${e("bulk")} ${esc(copy.bulk)}</p><p>${e("order")} Order here → @${esc(input.botUsername.replace(/^@/, ""))}</p><p>${links}</p>`;
 }

@@ -27,7 +27,7 @@ const { sendProductList } = await import("../../src/lib/product-list.server");
 const products: ListProduct[] = Array.from({ length: 70 }, (_, i) => ({
   name: `Product ${i + 1} END`, price: 1, emoji: "🔥", custom_emoji_id: "5368324170671202286",
 }));
-const snapshot = { storeName: "QORIX", botUsername: "QORIX3_bot", emojis: {} };
+const snapshot = { storeName: "QORIX", botUsername: "QORIX3_bot", emojis: { shop: "5368324170671202286|🛒" } };
 
 describe("Product list batch delivery", () => {
   test("first send broadcasts only the previewed 40 products to group and user", async () => {
@@ -37,11 +37,17 @@ describe("Product list batch delivery", () => {
     expect(result.id).toBe("queued-event");
     expect(calls[0]?.body._groups).toEqual([-1001234567890]);
     for (const call of calls) {
-      expect(call.method).toBe("enqueue_product_list");
+      expect(call.method).toBe("enqueue_product_list_routed");
       expect(call.body._message.text).toContain("Product 40 END");
       expect(call.body._message.text).not.toContain("Product 41 END");
       expect((call.body._message.text.match(/emoji-id/g) ?? []).length).toBe(40);
-      expect(call.body._event_key).toBe("broadcast:product-list:admin-id:request-id");
+      expect(call.body._message.keyboard).toEqual([[{
+        text: "Open the shop",
+        url: "https://t.me/QORIX3_bot",
+        style: "primary",
+        icon_custom_emoji_id: "5368324170671202286",
+      }]]);
+      expect(call.body._event_key).toMatch(/^broadcast:product-list:admin-id:[a-f0-9]{24}:\d+$/);
     }
   });
   test("second send broadcasts only the remaining 30 products", async () => {

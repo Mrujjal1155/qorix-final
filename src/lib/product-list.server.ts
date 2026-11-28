@@ -16,6 +16,7 @@ import {
   PRODUCT_LIST_BATCH_SIZE,
   type ListProduct,
   type ProductListSnapshot,
+  buildProductListButton,
 } from "@/lib/product-list";
 
 async function allRows(table: string, columns: string, configure: (q: any) => any = q => q) {
@@ -86,7 +87,8 @@ export async function sendProductList(snapshot: ProductListSnapshot, adminId: st
   if (snapshot.products.length > PRODUCT_LIST_BATCH_SIZE) throw new Error("Product list batch is too large");
   if (!snapshot.products.length) throw new Error("No active products to list");
   const text = buildProductListHtml(snapshot);
-  const keyboard: Button[][] | undefined = snapshot.botUsername ? [[{ text: "🛒 Open the shop", url: `https://t.me/${snapshot.botUsername.replace(/^@/, "")}`, style: "success" }]] : undefined;
+  const button = buildProductListButton(snapshot);
+  const keyboard: Button[][] | undefined = button ? [[button]] : undefined;
   return queueRichCatalogueNotice({ text, keyboard, adminId, requestId, title: snapshot.copy?.title ?? "Product list" });
 }
 

@@ -41,6 +41,7 @@ export const UI_ELEMENTS = {
   plist_warranty: { icon: "🛡", label: "Warranty", group: "plist" },
   plist_bulk: { icon: "🔥", label: "Cheaper in bulk", group: "plist" },
   plist_order: { icon: "🛒", label: "Order here", group: "plist" },
+  plist_shop: { icon: "🛒", label: "Open the shop", group: "plist" },
 
   /* ---- product page ---- */
   prod_icon_default: { icon: "📦", label: "Default product icon", group: "product" },

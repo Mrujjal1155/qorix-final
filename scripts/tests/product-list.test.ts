@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildProductListMarkdown, parseEmoji, productListBatch } from "../../src/lib/product-list";
+import { buildProductListButton, buildProductListHtml, buildProductListMarkdown, defaultProductListCopy, parseEmoji, productListBatch } from "../../src/lib/product-list";
 
 describe("Product list post", () => {
   test("first generation includes exactly the first 40 products", () => {
@@ -36,5 +36,31 @@ describe("Product list post", () => {
   test("admin emoji setting overrides the default glyph", () => {
     expect(parseEmoji("5368324170671202286|🔥", "✅")).toEqual({ customId: "5368324170671202286", glyph: "🔥" });
     expect(parseEmoji("", "✅")).toEqual({ customId: "", glyph: "✅" });
+  });
+  test("shop button is blue and uses the admin-configured Premium emoji", () => {
+    expect(buildProductListButton({ botUsername: "@QORIX3_bot", emojis: { shop: "5368324170671202286|🛒" } })).toEqual({
+      text: "Open the shop",
+      url: "https://t.me/QORIX3_bot",
+      style: "primary",
+      icon_custom_emoji_id: "5368324170671202286",
+    });
+    expect(buildProductListButton({ botUsername: "QORIX3_bot", emojis: {} })).toEqual({
+      text: "🛒 Open the shop",
+      url: "https://t.me/QORIX3_bot",
+      style: "primary",
+    });
+  });
+  test("New Products never repeats the plain title emoji beside its Premium icon", () => {
+    const copy = { ...defaultProductListCopy("new", "QORIX"), title: "🆕 FRESH ARRIVALS AT QORIX" };
+    const input = {
+      storeName: "QORIX", botUsername: "QORIX3_bot", products: [],
+      emojis: { title: "5368324170671202286|🆕" }, copy,
+    };
+    const markdown = buildProductListMarkdown(input);
+    const html = buildProductListHtml(input);
+    expect(markdown).toContain("FRESH ARRIVALS AT QORIX");
+    expect(markdown).not.toContain("🆕 FRESH ARRIVALS");
+    expect((html.match(/🆕/g) ?? []).length).toBe(1);
+    expect(html).toContain("</tg-emoji> FRESH ARRIVALS AT QORIX");
   });
 });

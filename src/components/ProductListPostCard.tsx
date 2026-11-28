@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { ListOrdered, Send } from "lucide-react";
 import { generateProductList, saveProductListEmojis, sendProductListPost, getProductListOptions, saveProductListCopy } from "@/lib/product-list.functions";
-import { PRODUCT_LIST_EMOJI_KEYS, formatUsd, parseEmoji, defaultProductListCopy, type ProductListMode, type ProductListCopy } from "@/lib/product-list";
+import { PRODUCT_LIST_EMOJI_KEYS, formatUsd, parseEmoji, defaultProductListCopy, cleanProductListTitle, type ProductListMode, type ProductListCopy } from "@/lib/product-list";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -127,7 +127,7 @@ export function ProductListPostCard({ mode = "all" }: { mode?: ProductListMode }
           <div className="space-y-3">
             <div className="rounded-xl border border-border bg-muted/30 p-3">
               <p className="font-semibold">
-                {glyph("title", "🛍")} {list.copy.title}
+                {glyph("title", "🛍")} {cleanProductListTitle(list.copy.title)}
               </p>
               <p className="text-sm">{list.copy.intro}</p>
               <p className="mb-2 text-xs italic text-muted-foreground">{list.products.length ? list.offset + 1 : 0}–{list.offset + list.products.length} of {list.totalProducts} products</p>
