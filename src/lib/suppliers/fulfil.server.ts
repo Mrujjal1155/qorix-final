@@ -203,6 +203,7 @@ export async function retrySupplierDelivery(orderId: string): Promise<RetryResul
     const meta = { ...((order.meta as any) ?? {}) };
     delete meta.supplier_error;
     delete meta.supplier_error_at;
+    if (res.code) meta.supplier_order_id = String(res.code).slice(0, 120);
     const { error: saveError } = await db.from("orders").update({ status: "completed", delivered_content: content, meta }).eq("id", order.id);
     if (insight && saveError) throw new Error("Delivery received but could not be saved; press Retry again to load the same delivery (no new charge)");
     // Bot orders are announced by the bot flow; website orders are announced here.

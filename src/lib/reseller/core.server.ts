@@ -533,6 +533,7 @@ export async function purchase(
         const res = await supplierOrder(sup as any, String(p.supplier_external_id), qty, `qorix-api-${reserved.id}`, {
           customerEmail: input.customer_email ?? null,
         });
+        if (res.code) await (db as any).rpc("set_order_supplier_ref", { p_order: reserved.id, p_ref: String(res.code) }).then(() => {}, () => {});
         if (res.items.length) {
           delivered = res.items.join("\n---\n");
           status = "completed";

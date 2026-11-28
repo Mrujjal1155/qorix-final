@@ -26,6 +26,7 @@ export async function fulfillWebsiteOrder(orderId: string): Promise<{ ok: boolea
     const { supplierOrder } = await import('@/lib/suppliers/api.server');
     // Manual products never reach this branch; no customer email is sent to a supplier.
     const result = await supplierOrder(supplier, product.supplier_external_id, order.quantity, `website-order-${orderId}`);
+    if (result.code) await (db as any).rpc('set_order_supplier_ref', { p_order: orderId, p_ref: String(result.code) }).then(() => {}, () => {});
     items = result.items;
     const { data: finished, error: saveError } = await db.rpc('finish_website_fulfillment', { _order_id: orderId, _token: token, _items: items });
     if (saveError) throw new Error('Delivery received but could not be saved; review required (do not repurchase).');

@@ -148,6 +148,7 @@ async function deliverOne(p: any, o: any): Promise<boolean> {
     try {
       const res = await supplierOrder(sup as any, externalId, qty, `qorix-pre-${o.id}`);
       items = res.items ?? [];
+      if (res.code) await (db as any).rpc("set_order_supplier_ref", { p_order: o.id, p_ref: String(res.code) }).then(() => {}, () => {});
     } catch (e) {
       console.error("[preorder] supplier order failed", o.id, e);
       return false;

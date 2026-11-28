@@ -6474,6 +6474,7 @@ async function fulfillCheckout(
     let deliveredItems: string[] = [];
     let status = "pending";
     let autoFailReason = "";
+    let supplierRef: string | null = null;
     let insightReference: string | null = null;
     const miLines = meta.inputs?.[p.id] ?? null;
     const miCfg = p.delivery_type === "manual" ? await manualInputFor(p.id) : null;
@@ -6532,6 +6533,7 @@ async function fulfillCheckout(
               l.qty,
               insightReference ?? `qorix-${chatId}-${p.id}-${Date.now()}`,
             );
+            supplierRef = res.code ? String(res.code) : null;
             if (res.items.length) {
               deliveredItems = res.items;
               delivered = deliveredItems.join("\n---\n");
@@ -6609,6 +6611,7 @@ async function fulfillCheckout(
     const { data: order } = claimRow
       ? await db.from("orders").update(payload).eq("id", claimRow.id).select("*").maybeSingle()
       : await db.from("orders").insert(payload).select("*").maybeSingle();
+    if (supplierRef && order?.id) await (db as any).rpc("set_order_supplier_ref", { p_order: order.id, p_ref: supplierRef }).then(() => {}, () => {});
 
 
     text += `• #${order?.order_no} — ${l.qty}× ${p.name}${status === "completed" ? " ✅" : " ⏳ manual"}\n`;

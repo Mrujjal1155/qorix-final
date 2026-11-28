@@ -3234,6 +3234,10 @@ export type Database = {
         Args: { _pid: string; _qty: number }
         Returns: undefined
       }
+      set_order_supplier_ref: {
+        Args: { p_order: string; p_ref: string }
+        Returns: undefined
+      }
       settle_blockchain_bot: {
         Args: {
           _amount: number

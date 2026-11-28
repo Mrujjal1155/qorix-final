@@ -17,6 +17,7 @@ export async function deliverWebsiteWalletOrder(orderId: string) {
     const { data: supplier } = await db.from("suppliers").select("*").eq("id", product.supplier_id).eq("is_enabled", true).maybeSingle();
     if (!supplier) throw new Error("Product unavailable");
     const result = await supplierOrder(supplier as any, product.supplier_external_id, order.quantity, `website-wallet-${orderId}`);
+    if (result.code) await (db as any).rpc("set_order_supplier_ref", { p_order: orderId, p_ref: String(result.code) }).then(() => {}, () => {});
     if (result.items.length !== order.quantity) {
       await db.from("orders").update({ meta: { ...((order.meta as any) ?? {}), wallet_supplier_attempt: true, wallet_delivery_review: true, wallet_partial_items: result.items } }).eq("id", orderId);
       return;

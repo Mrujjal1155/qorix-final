@@ -493,6 +493,9 @@ function OrdersPage() {
                           {o.supplier_external_id && (
                             <div className="mt-1 text-muted-foreground">ID: {o.supplier_external_id}</div>
                           )}
+                          {o.meta?.supplier_order_id && (
+                            <div className="mt-1 break-all font-mono text-foreground">Supplier order: {String(o.meta.supplier_order_id)}</div>
+                          )}
                         </div>
                       ) : (
                         <span className="text-xs text-muted-foreground">Own stock</span>
@@ -964,6 +967,9 @@ function OrderCard({
                 </Badge>
                 {o.supplier_external_id && (
                   <div className="mt-1 break-all text-muted-foreground">ID: {o.supplier_external_id}</div>
+                )}
+                {o.meta?.supplier_order_id && (
+                  <div className="mt-1 break-all font-mono">Supplier order: {String(o.meta.supplier_order_id)}</div>
                 )}
               </>
             ) : (
