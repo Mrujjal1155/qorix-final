@@ -46,13 +46,14 @@ export const saveSupplier = createServerFn({ method: "POST" })
       is_enabled?: boolean;
       markup_percent?: number;
       markup_fixed?: number;
+      cost_conversion_rate?: number | null;
     }) => d,
   )
   .handler(async ({ data, context }) => {
     const sb = (context as any).supabase;
     await assertSupplierAdmin(context);
     const row: any = {};
-    for (const k of ["key", "name", "base_url", "is_enabled", "markup_percent", "markup_fixed"] as const) {
+    for (const k of ["key", "name", "base_url", "is_enabled", "markup_percent", "markup_fixed", "cost_conversion_rate"] as const) {
       if (data[k] !== undefined) row[k] = data[k];
     }
     if (data.api_key) row.api_key = data.api_key;

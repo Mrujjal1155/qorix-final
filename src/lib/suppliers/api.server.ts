@@ -862,9 +862,13 @@ export async function supplierBalance(s: SupplierRow) {
 export async function supplierProducts(s: SupplierRow): Promise<SupplierProduct[]> {
   if (isInsightStore(s)) return insightProducts(s);
   if (isTechSellPro(s)) {
+    const inrPerUsd = Number(s.cost_conversion_rate);
+    if (!Number.isFinite(inrPerUsd) || inrPerUsd <= 0) {
+      throw new Error("Set a positive INR-per-USD cost conversion rate before importing TechSell Pro products");
+    }
     const j = await call(s, actionPath("products"));
     if (!Array.isArray(j?.products)) throw new Error("Invalid TechSell Pro catalogue response");
-    return j.products.map(techSellProProduct).filter((p: SupplierProduct | null): p is SupplierProduct => p !== null);
+    return j.products.map((p: any) => techSellProProduct(p, inrPerUsd)).filter((p: SupplierProduct | null): p is SupplierProduct => p !== null);
   }
   if (isPrimeLabs(s)) {
     const all: any[] = [];

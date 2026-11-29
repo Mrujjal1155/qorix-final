@@ -15,6 +15,7 @@ const supplier = {
   name: "TechSell Pro",
   base_url: "https://bot.techsellpro.com/api_v1.php",
   api_key: "fixture-not-a-real-key",
+  cost_conversion_rate: 100,
 };
 
 afterEach(() => {
@@ -44,7 +45,7 @@ test("balance and ping use the documented action URL and X-API-KEY without a Bea
   }
 });
 
-test("catalogue preserves codes, INR prices and stock; mobile-input products stay manual", async () => {
+test("catalogue converts INR costs at 100 INR per USD while preserving stock and the raw INR payload", async () => {
   const fetchMock = mock(async () => Response.json({
     status: "success",
     products: [
@@ -58,11 +59,19 @@ test("catalogue preserves codes, INR prices and stock; mobile-input products sta
   const rows = await supplierProducts(supplier);
   expect(String(fetchMock.mock.calls[0]?.[0])).toBe("https://bot.techsellpro.com/api_v1.php?action=products");
   expect(rows.map((row) => row.external_id)).toEqual(["prime:1_month", "other:25", "act:5"]);
-  expect(rows.map((row) => row.cost_price)).toEqual([20, 18, 25]);
+  expect(rows.map((row) => row.cost_price)).toEqual([0.2, 0.18, 0.25]);
   expect(rows.map((row) => row.stock)).toEqual([12, 4, 0]);
-  expect(rows.map((row) => row.currency)).toEqual(["INR", "INR", "INR"]);
+  expect(rows.map((row) => row.currency)).toEqual(["USD", "USD", "USD"]);
+  expect(rows.map((row) => row.raw.price)).toEqual([20, 18, 25]);
   expect(rows.map((row) => supplierDeliveryType(row.raw))).toEqual(["auto", "auto", "manual"]);
   expect(rows[2]?.raw.api_orderable).toBe(false);
+});
+
+test("catalogue import fails closed before any request when the INR-per-USD rate is missing", async () => {
+  const fetchMock = mock(async () => Response.json({ status: "success", products: [] }));
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  await expect(supplierProducts({ ...supplier, cost_conversion_rate: null })).rejects.toThrow("INR-per-USD");
+  expect(fetchMock).not.toHaveBeenCalled();
 });
 
 test("malformed catalogue fails closed instead of treating every product as sold out", async () => {

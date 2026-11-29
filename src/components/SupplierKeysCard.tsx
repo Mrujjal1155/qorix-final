@@ -74,6 +74,32 @@ export function SupplierKeysCard() {
                   </div>
                 </div>
 
+                {s.key === "techsellpro" && (
+                  <div className="space-y-1">
+                    <Label>INR per 1 USD</Label>
+                    <Input
+                      type="number"
+                      min="0.0001"
+                      step="0.0001"
+                      defaultValue={s.cost_conversion_rate ?? ""}
+                      onBlur={async (e) => {
+                        const value = e.target.value === "" ? null : Number(e.target.value);
+                        if (value !== null && (!Number.isFinite(value) || value <= 0)) {
+                          toast.error("Enter a positive INR-per-USD rate");
+                          return;
+                        }
+                        try {
+                          await save({ data: { id: s.id, cost_conversion_rate: value } });
+                          refresh();
+                          toast.success("Cost conversion rate saved");
+                        } catch (error) {
+                          toast.error(error instanceof Error ? error.message : "Save failed");
+                        }
+                      }}
+                    />
+                    <p className="text-xs text-muted-foreground">Used to convert INR supplier costs into USD.</p>
+                  </div>
+                )}
                 <div className="space-y-1">
                   <Label>API base URL</Label>
                   <div className="flex gap-2">

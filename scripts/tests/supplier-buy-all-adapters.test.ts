@@ -33,7 +33,7 @@ function delivery(key: string, count: number) {
   return { order: { id: '900', items } };
 }
 function fixture(key: string, base_url: string) {
-  const supplier = { id: 's', key, base_url, name: 'Fixture', api_key: 'fixture-only' };
+  const supplier = { id: 's', key, base_url, name: 'Fixture', api_key: 'fixture-only', cost_conversion_rate: key === 'techsellpro' ? 100 : null };
   const order: any = { id: 'o', supplier_id: 's', external_id: '14', target: 50, acquired: 0, status: 'watching', quantity_choices: [50, 40, 35] };
   const batches: any[] = [];
   const db: any = { from(table: string) {
