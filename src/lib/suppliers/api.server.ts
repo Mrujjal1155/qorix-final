@@ -444,7 +444,9 @@ async function call(
   init: { method?: string; body?: any; headers?: Record<string, string>; oneShot?: boolean } = {},
 ) {
   const canbosoCall = isCanboso(s);
+  const techSellCall = isTechSellPro(s);
   const vexoranCall = isActionDialect(s);
+  if (techSellCall) assertTechSellProBase(s);
   const legacyBase = (s.base_url || "https://api.qamify.site").replace(/\/$/, "");
   const bases: string[] = canbosoCall
     ? ["https://canboso.com"]
@@ -457,7 +459,12 @@ async function call(
 
   const key = apiKeyFor(s);
   // Canboso's public buyer API authenticates with a `key` query/body param only.
-  const auth: Record<string, string> = canbosoCall ? {} : { Authorization: `Bearer ${key}` };
+  // TechSell Pro instead requires X-API-KEY on every request.
+  const auth: Record<string, string> = canbosoCall
+    ? {}
+    : techSellCall
+      ? { "X-API-KEY": key }
+      : { Authorization: `Bearer ${key}` };
   if (canbosoCall && init.body) init = { ...init, body: { key, ...init.body } };
 
   // Vexoran runs on a Supabase edge function; different reseller deployments
@@ -475,7 +482,7 @@ async function call(
   // Canboso rate-limits by server IP. Retrying the same request extends its
   // nginx penalty window, so make only one attempt for that supplier.
   const writeRequest = (init.method ?? "GET").toUpperCase() !== "GET";
-  const maxAttempts = canbosoCall || writeRequest || init.oneShot ? 1 : 3;
+  const maxAttempts = canbosoCall || techSellCall || writeRequest || init.oneShot ? 1 : 3;
 
   let lastErr: unknown = null;
   for (let b = 0; b < bases.length; b++) {
@@ -497,7 +504,7 @@ async function call(
         for (let attempt = 0; attempt < maxAttempts; attempt++) {
           res = await fetch(url, {
             method: init.method ?? "GET",
-            ...(init.oneShot ? { redirect: 'manual' as const, signal: AbortSignal.timeout(12000) } : {}),
+            ...(init.oneShot || techSellCall ? { redirect: 'manual' as const, signal: AbortSignal.timeout(12000) } : {}),
             headers: {
               ...variant.headers,
               "Content-Type": "application/json",
@@ -535,12 +542,14 @@ async function call(
         const snippet = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
         throw new Error(`HTTP ${res.status} at ${path}${snippet ? ` — ${snippet}` : " — non-JSON response"}`);
       }
-      if (!res.ok || json?.ok === false || json?.success === false) {
+      const techSellFailed = techSellCall && String(json?.status ?? "").toLowerCase() === "error";
+      if (!res.ok || json?.ok === false || json?.success === false || techSellFailed) {
         const msg =
           (typeof json?.error === "string" ? json.error : json?.error?.message) ||
           json?.message ||
           json?.error_description ||
           json?.code ||
+          (techSellFailed ? json?.status : null) ||
           `HTTP ${res.status}`;
         const rateLimited = res.status === 429 || json?.code === "RATE_LIMITED";
         const err = new Error(
@@ -591,6 +600,30 @@ function isActionDialect(s: SupplierRow) {
 /** MailReader reseller API: /api/reseller?action=products|balance|order, Bearer key. */
 function isMailReader(s: SupplierRow) {
   return /mailreader/i.test(s.key) || /mailreader\.tech/i.test(s.base_url || "") || /\/api\/reseller$/i.test((s.base_url || "").replace(/\/$/, ""));
+}
+
+/** TechSell Pro: one api_v1.php endpoint, X-API-KEY auth and ?action=... reads. */
+function isTechSellPro(s: SupplierRow) {
+  if (/techsellpro/i.test(s.key)) return true;
+  try {
+    return /(^|\.)techsellpro\.com$/i.test(new URL(s.base_url || "https://bot.techsellpro.com/api_v1.php").hostname);
+  } catch {
+    return false;
+  }
+}
+
+function assertTechSellProBase(s: SupplierRow) {
+  try {
+    const url = new URL(s.base_url);
+    if (
+      url.protocol !== "https:" ||
+      url.hostname !== "bot.techsellpro.com" ||
+      url.pathname.replace(/\/+$/, "") !== "/api_v1.php" ||
+      url.username || url.password || url.search || url.hash || url.port
+    ) throw new Error("invalid");
+  } catch {
+    throw new Error("Unsupported TechSell Pro API address");
+  }
 }
 
 /** Supplier C (Canboso) uses REST paths but its own envelope/field names. */
@@ -671,6 +704,22 @@ function digitalCoreProduct(p: any): SupplierProduct | null {
   };
 }
 
+function techSellProProduct(p: any): SupplierProduct | null {
+  const id = p?.code ?? p?.product_code;
+  if (id == null || String(id).trim() === "") return null;
+  const requiresInput = String(p?.type ?? "").toLowerCase() === "activation" || Boolean(String(p?.needs ?? "").trim());
+  return {
+    external_id: String(id),
+    name: String(p.name ?? p.title ?? id),
+    description: p.description ? String(p.description) : null,
+    cost_price: Number(p.price ?? 0),
+    stock: Math.max(0, Number(p.stock) || 0),
+    currency: String(p.currency ?? "INR"),
+    min_qty: Math.max(1, Number(p.min_qty ?? 1) || 1),
+    raw: requiresInput ? { ...p, api_orderable: false, manual_delivery: true, delivery_mode: "manual" } : p,
+  };
+}
+
 function actionPath(action: string, extra = "") {
   return `?action=${action}${extra}`;
 }
@@ -701,6 +750,10 @@ export async function supplierPing(s: SupplierRow) {
   if (isInsightStore(s)) {
     await insightBalance(s);
     return { ok: true as const, status: "active" };
+  }
+  if (isTechSellPro(s)) {
+    const j = await call(s, actionPath("balance"));
+    return { ok: true as const, status: String(j?.status ?? "active") };
   }
   if (isPrimeLabs(s)) {
     await call(s, `${primeBase(s)}/me`);
@@ -768,6 +821,10 @@ export async function supplierDeleteWebhook(s: SupplierRow, endpointId: string) 
 
 export async function supplierBalance(s: SupplierRow) {
   if (isInsightStore(s)) return insightBalance(s);
+  if (isTechSellPro(s)) {
+    const j = await call(s, actionPath("balance"));
+    return { balance: Number(j?.balance ?? 0) || 0, currency: String(j?.currency ?? "INR") };
+  }
   if (isPrimeLabs(s)) {
     const j = await call(s, `${primeBase(s)}/me`);
     return { balance: Number(j?.user?.balance ?? j?.balance ?? 0) || 0, currency: "USD" };
@@ -799,6 +856,11 @@ export async function supplierBalance(s: SupplierRow) {
 
 export async function supplierProducts(s: SupplierRow): Promise<SupplierProduct[]> {
   if (isInsightStore(s)) return insightProducts(s);
+  if (isTechSellPro(s)) {
+    const j = await call(s, actionPath("products"));
+    if (!Array.isArray(j?.products)) throw new Error("Invalid TechSell Pro catalogue response");
+    return j.products.map(techSellProProduct).filter((p: SupplierProduct | null): p is SupplierProduct => p !== null);
+  }
   if (isPrimeLabs(s)) {
     const all: any[] = [];
     for (let offset = 0; offset < 5000; offset += 200) {
@@ -1096,6 +1158,53 @@ export async function supplierOrder(
     .replace(/[^A-Za-z0-9._:-]/g, "")
     .slice(0, 128)
     .padEnd(8, "0") || `ord${Date.now()}`;
+  if (isTechSellPro(s)) {
+    const requestId = (idempotencyKey || idemKey).trim().slice(0, 128) || idemKey;
+    const parseOrder = (payload: any) => {
+      const order = (payload?.order ?? payload?.data?.order ?? payload?.data ?? payload) as any;
+      const raw = firstDeliveryItems(
+        order?.accounts,
+        order?.items,
+        order?.delivery,
+        order?.delivery_items,
+        order?.credentials,
+        payload?.accounts,
+        payload?.items,
+      );
+      const code = order?.order_code ?? order?.code ?? order?.order_id ?? order?.id ?? null;
+      return {
+        code: code != null ? String(code) : null,
+        items: splitBulkDelivery(raw.map(formatDeliveryItem).filter(Boolean), qty),
+        status: String(order?.status ?? "").toLowerCase(),
+      };
+    };
+    let placed: any = null;
+    try {
+      placed = await orderCall(s, actionPath("order"), {
+        method: "POST",
+        body: { action: "order", product_code: externalId, quantity: qty, request_id: requestId },
+      });
+    } catch (error) {
+      // The documented 409 in_progress response means this request_id already
+      // exists. Recover it with GET; never turn it into a replacement purchase.
+      if (!/in_progress/i.test(error instanceof Error ? error.message : String(error))) throw error;
+    }
+    const first = parseOrder(placed);
+    if (first.items.length) return { code: first.code, items: first.items };
+
+    // A processing acknowledgement is not a failed purchase. Read the same
+    // request_id back and never submit a replacement order while it is pending.
+    const lookups = opts.oneShot ? 1 : 3;
+    let latest = first;
+    for (let attempt = 0; attempt < lookups; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, attempt === 1 ? 1500 : 3000));
+      const detail = await orderCall(s, actionPath("order_status", `&request_id=${encodeURIComponent(requestId)}`));
+      latest = parseOrder(detail);
+      if (latest.items.length) return { code: latest.code ?? first.code, items: latest.items };
+      if (["failed", "cancelled", "refunded"].includes(latest.status)) break;
+    }
+    return { code: latest.code ?? first.code, items: latest.items };
+  }
   if (isPrimeLabs(s)) {
     // Unlimited products are sold one per call, so buy them unit by unit with
     // a stable per-unit Idempotency-Key: a retry replays, never charges twice.
@@ -1459,7 +1568,7 @@ export type SupplierAnnouncement = {
 /** Candidate announcement endpoints per API dialect. */
 function announcementPaths(s: SupplierRow): string[] {
   if (isCanboso(s)) return ["/api/v2/telegram-buyer/announcements"];
-  if (isRouteis(s)) return [];
+  if (isRouteis(s) || isTechSellPro(s)) return [];
   if (isPrimeLabs(s)) return [];
   if (isActionDialect(s)) return [actionPath("announcements"), actionPath("notices")];
   return ["/v1/announcements", "/api/announcements"];

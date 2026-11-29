@@ -57,6 +57,7 @@ export function supportsBuyWatch(key: string, base: string) {
       qamify: ['api.qamify.site'],
       vexoran: ['eismrrkygprctnwxmkbw.supabase.co'],
       vexorix: ['vexorixstore.shop'],
+      techsellpro: ['bot.techsellpro.com'],
     };
     return hosts[key.toLowerCase()]?.includes(url.hostname) === true;
   } catch { return false; }

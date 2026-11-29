@@ -371,3 +371,10 @@
 - [ ] Verify the configured Premium button artwork and New Products title in signed-in admin and live Telegram; blocked by external unmanaged authentication and no approved live broadcast/deployment.
 - [x] Hide every product belonging to a disabled supplier across website, Telegram, carts/direct links, product broadcasts and reseller API; preserve in-house products and restore supplier products when re-enabled without changing price, stock or order rules. Live database migration, browser checks with disabled/enabled supplier products, focused regressions and typecheck pass; no real orders or broadcasts.
 - [ ] Verify disabled-supplier behaviour in live Telegram and reseller API after separately approved deployment; external managed authentication and live Telegram access are unavailable here, and no publication has been performed.
+
+## TechSell Pro supplier — 2026-11-29
+- [x] Add TechSell Pro (`https://bot.techsellpro.com/api_v1.php`) as a disabled supplier with its X-API-KEY/query-action API dialect; preserve supplier privacy and all order/payment rules.
+- [x] Test balance, catalogue and idempotent-order parsing without spending money or importing products by default; 69 focused/regression tests and typecheck pass, including in-progress status readback without another purchase.
+- [ ] Obtain and save the full API key through the existing admin-only supplier settings; the user supplied only a masked suffix, so live connection testing is blocked until then.
+- [ ] Import/list products only if the user chooses that option; no catalogue or price changes before approval.
+- [ ] Decide the INR→USD conversion before any TechSell Pro catalogue import; no rate has been supplied and no products have been imported.

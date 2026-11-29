@@ -11,7 +11,7 @@ const configured = [
   ['canboso', 'https://canboso.com/api'], ['insightstore', 'https://api.insightxpro.store'],
   ['routeis', 'https://api.cmpdr.dev'], ['primelabs', 'https://prime-labs.tech/api/v1'],
   ['qamify', 'https://api.qamify.site'], ['vexoran', 'https://eismrrkygprctnwxmkbw.supabase.co/functions/v1/reseller-api'],
-  ['vexorix', 'https://vexorixstore.shop'],
+  ['vexorix', 'https://vexorixstore.shop'], ['techsellpro', 'https://bot.techsellpro.com/api_v1.php'],
 ] as const;
 
 function catalogue(key: string, stock: number) {
@@ -20,6 +20,7 @@ function catalogue(key: string, stock: number) {
   if (key === 'canboso') return { products: [{ productId: '14', name: 'Fixture', availability: { available: stock } }] };
   if (key === 'routeis') return { data: [{ id: 14, stock: { count: stock } }] };
   if (key === 'primelabs') return { products: [{ id: 14, stock: { type: 'limited', available: stock, in_stock: stock > 0 } }] };
+  if (key === 'techsellpro') return { status: 'success', products: [{ code: '14', name: 'Fixture', price: 1, currency: 'INR', stock }] };
   return { products: [{ id: '14', stock }] };
 }
 function delivery(key: string, count: number) {
@@ -28,6 +29,7 @@ function delivery(key: string, count: number) {
   if (key === 'insightstore') return { order: { order_id: 900, product_id: 14, quantity: count, status: 'completed', codes: items } };
   if (key === 'canboso') return { order: { id: '900' }, delivery: { items } };
   if (key === 'routeis') return { orderCode: '900', lines: items };
+  if (key === 'techsellpro') return { status: 'success', order: { order_code: '900', accounts: items } };
   return { order: { id: '900', items } };
 }
 function fixture(key: string, base_url: string) {
@@ -75,7 +77,7 @@ for (const [key, base] of configured) {
     expect(f.batches[0]?.supplier_order_id).toBe('900'); expect(f.batches[0]?.items).toHaveLength(40);
     const p = posts[0]; if (!p) throw new Error('Purchase missing');
     if (key !== 'digitalcore' && key !== 'canboso') {
-      expect(p.body.idempotency_key ?? p.body.external_order_id ?? p.body.externalOrderId ?? new Headers(p.init.headers).get('Idempotency-Key')).toBe('qorix-buy-batch-1');
+      expect(p.body.idempotency_key ?? p.body.external_order_id ?? p.body.externalOrderId ?? p.body.request_id ?? new Headers(p.init.headers).get('Idempotency-Key')).toBe('qorix-buy-batch-1');
     }
   });
 
