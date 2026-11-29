@@ -55,3 +55,17 @@ export function sectionBannerUrl(settings: Record<string, string>, key: string):
 export function bannerImg(url: string | null): string {
   return url ? `<img src="${attr(url)}"/>` : "";
 }
+
+/** Shared Classic/Simple category card; callers escape text and resolve product Premium icons. */
+export function buildCategoryPlansCard(opts: {
+  banner: string | null;
+  title: string;
+  description: string;
+  rows: Array<[string, string, string]>;
+}): string {
+  const rows = opts.rows.map(cells => `<tr>${cells.map(cell => `<td>${cell}</td>`).join("")}</tr>`).join("");
+  return bannerImg(opts.banner) + `<b>${opts.title}</b>` +
+    (opts.description ? `<p>${opts.description}</p>` : "") +
+    `<table bordered compact><tr><th>Plan</th><th>Price</th><th>Stock</th></tr>` +
+    (rows || `<tr><td colspan="3">No plans available</td></tr>`) + `</table>`;
+}

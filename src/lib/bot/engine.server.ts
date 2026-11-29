@@ -6,7 +6,7 @@ import { cardToTable, saleTable } from "@/lib/bot/alert-table";
 import { bulkDiscountCard } from "@/lib/bot/bulk-discount-card";
 import { productBulkTable } from "@/lib/bot/product-bulk-table";
 import { productDetailsMessage } from "@/lib/bot/product-details-message";
-import { productsBannerUrl, buildProductsBannerCard, flashBannerUrl, buildFlashDealsCard, categoriesBannerUrl, sectionBannerUrl, bannerImg } from "@/lib/bot/products-banner";
+import { productsBannerUrl, buildProductsBannerCard, buildCategoryPlansCard, flashBannerUrl, buildFlashDealsCard, categoriesBannerUrl, sectionBannerUrl, bannerImg } from "@/lib/bot/products-banner";
 // Server-only Telegram shop bot engine.
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { membershipContact } from "@/lib/bot/contact";
@@ -1910,11 +1910,15 @@ async function simpleCategoryView(page: number, catId: string, chatId?: number) 
   const heading = ic ? (ic.customId ? `<tg-emoji emoji-id="${ic.customId}">${escapeHtml(ic.glyph)}</tg-emoji>` : escapeHtml(ic.glyph)) : "";
   const banner = cat ? sectionBannerUrl(settings, categoryBannerKey(catId)) : null;
   const description = cat ? String(settings[categoryDescriptionKey(catId)] ?? "").slice(0, 500) : "";
-  const text = bannerImg(banner) + `<b>${heading} ${escapeHtml(String(cat?.name ?? "Category unavailable").slice(0, 150))}</b>` +
-    (description ? `<p>${escapeHtml(description)}</p>` : "") +
-    `<table bordered compact><tr><th>Plan</th><th>Price</th><th>Stock</th></tr>` +
-    slice.map((p: any) => `<tr><td>${productIconHtml(p)} ${escapeHtml(String(p.name).slice(0, 72))}</td><td>${money(p.price)}</td><td>${simplePlanStock(p)}</td></tr>`).join("") +
-    (slice.length ? "" : `<tr><td colspan="3">No plans available</td></tr>`) + `</table>`;
+  const text = buildCategoryPlansCard({
+    banner,
+    title: `${heading} ${escapeHtml(String(cat?.name ?? "Category unavailable").slice(0, 150))}`,
+    description: escapeHtml(description),
+    rows: slice.map((p: any) => [
+      `${productIconHtml(p)} ${escapeHtml(String(p.name).slice(0, 72))}`,
+      money(p.price), simplePlanStock(p),
+    ]),
+  });
   return { text, kb };
 }
 
@@ -1943,6 +1947,8 @@ async function allProductsView(page: number, catId: "all" | string = "all", chat
     : all;
   let hasCategories = false;
   let subtitle = "";
+  let categoryBanner: string | null = null;
+  let categoryDescription = "";
   if (catId !== "all") {
     const { categories, byCat } = await categoryLinks();
     const cat = categories.find((c: any) => c.id === catId);
@@ -1952,8 +1958,10 @@ async function allProductsView(page: number, catId: "all" | string = "all", chat
       const iconHtml = ic.customId
         ? `<tg-emoji emoji-id="${ic.customId}">${escapeHtml(ic.glyph)}</tg-emoji>`
         : escapeHtml(ic.glyph);
-      title = `${iconHtml} ${String(cat.name).toUpperCase()}`;
+      title = `${iconHtml} ${escapeHtml(String(cat.name).slice(0, 150))}`;
       subtitle = `<blockquote><b>${escapeHtml(String(cat.name))}</b>'s all products ${iconHtml}</blockquote>\n`;
+      categoryBanner = sectionBannerUrl(settings, categoryBannerKey(catId));
+      categoryDescription = escapeHtml(String(settings[categoryDescriptionKey(catId)] ?? "").slice(0, 500));
     }
 
     hasCategories = true;
@@ -1964,7 +1972,10 @@ async function allProductsView(page: number, catId: "all" | string = "all", chat
   const back = catId === "all" ? "cat:all" : `cat:${catId}`;
   const inStock = availableCatalogue(products).length;
   const flash = products.filter(isFlash);
-  const slice = products.slice(page * PAGE, page * PAGE + PAGE);
+  // Bound category tables to eight plans; All Products keeps its existing page size.
+  const pageSize = catId === "all" ? PAGE : 8;
+  if (catId !== "all") page = Math.max(0, Math.min(Number.isFinite(page) ? Math.floor(page) : 0, Math.max(0, Math.ceil(products.length / pageSize) - 1)));
+  const slice = products.slice(page * pageSize, page * pageSize + pageSize);
   const kb: Button[][] = [];
   const prodStyle = btnColor(settings, "product");
   const pageStyle = btnColor(settings, "pagination");
@@ -1985,7 +1996,7 @@ async function allProductsView(page: number, catId: "all" | string = "all", chat
   }
   const nav: Button[] = [];
   if (page > 0) nav.push(styled(uiBtn(settings, "shop_prev", `${back}:${page - 1}`), pageStyle));
-  if (products.length > (page + 1) * PAGE)
+  if (products.length > (page + 1) * pageSize)
     nav.push(styled(uiBtn(settings, "shop_next", `${back}:${page + 1}`), pageStyle));
   if (nav.length) kb.push(nav);
   kb.push([styled(iconButton(settings, "refresh", `${back}:${page}`), navStyle)]);
@@ -2000,6 +2011,20 @@ async function allProductsView(page: number, catId: "all" | string = "all", chat
     styled(iconButton(settings, "back", "home"), "danger"),
   ]);
 
+  if (catId !== "all") {
+    return {
+      text: buildCategoryPlansCard({
+        banner: categoryBanner,
+        title,
+        description: categoryDescription,
+        rows: slice.map((p: any) => [
+          `${productIconHtml(p)} ${escapeHtml(String(p.name).slice(0, 72))}`,
+          money(p.price), simplePlanStock(p),
+        ]),
+      }),
+      kb,
+    };
+  }
 
   const text =
     `${sectionHead(settings, "products", `${pageIconHtml(settings, "shop")} <b>${title}</b>`)}\n` +

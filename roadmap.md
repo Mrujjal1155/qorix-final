@@ -378,3 +378,8 @@
 - [x] Full API key is saved in the admin-only supplier settings and the supplier is enabled; no credential value was read or exposed.
 - [x] Import all 34 TechSell Pro products into the admin supplier catalogue; all remain unlisted with zero store products, as catalogue import does not approve storefront listing.
 - [x] Use the user-supplied conversion rate of 1 USD = 100 INR; corrected the interrupted first import's 34 unlisted catalogue costs from their raw INR payloads and verified zero mismatches. Seventy focused/regression tests and typecheck pass.
+
+## Telegram category price tables — 2026-11-29
+- [x] Show category plans with product Premium icons, price and stock in the same bordered table in Classic and Simple; reuse category banners/descriptions and preserve existing buttons, availability and checkout.
+- [x] Verify category and rich-message regressions without real orders or live Telegram sends; 19 tests pass and preview build OK.
+- [ ] Verify appearance in real Telegram after separately approved publication; blocked by no publication/send permission.
