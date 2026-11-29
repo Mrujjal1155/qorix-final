@@ -10,6 +10,8 @@ export type SupplierRow = {
   api_key?: string | null;
   markup_percent?: number | null;
   markup_fixed?: number | null;
+  /** Supplier currency units per 1 USD; required for non-USD catalogues. */
+  cost_conversion_rate?: number | null;
 };
 
 export type SupplierProduct = {
@@ -704,17 +706,20 @@ function digitalCoreProduct(p: any): SupplierProduct | null {
   };
 }
 
-function techSellProProduct(p: any): SupplierProduct | null {
+function techSellProProduct(p: any, inrPerUsd: number): SupplierProduct | null {
   const id = p?.code ?? p?.product_code;
   if (id == null || String(id).trim() === "") return null;
+  const inrCost = Number(p.price);
+  if (!Number.isFinite(inrCost) || inrCost < 0) throw new Error(`Invalid TechSell Pro price for ${String(id)}`);
   const requiresInput = String(p?.type ?? "").toLowerCase() === "activation" || Boolean(String(p?.needs ?? "").trim());
   return {
     external_id: String(id),
     name: String(p.name ?? p.title ?? id),
     description: p.description ? String(p.description) : null,
-    cost_price: Number(p.price ?? 0),
+    // Store costs in the shop's USD unit; raw keeps the untouched INR payload.
+    cost_price: inrCost / inrPerUsd,
     stock: Math.max(0, Number(p.stock) || 0),
-    currency: String(p.currency ?? "INR"),
+    currency: "USD",
     min_qty: Math.max(1, Number(p.min_qty ?? 1) || 1),
     raw: requiresInput ? { ...p, api_orderable: false, manual_delivery: true, delivery_mode: "manual" } : p,
   };

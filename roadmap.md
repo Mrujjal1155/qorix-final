@@ -376,5 +376,5 @@
 - [x] Add TechSell Pro (`https://bot.techsellpro.com/api_v1.php`) as a disabled supplier with its X-API-KEY/query-action API dialect; preserve supplier privacy and all order/payment rules.
 - [x] Test balance, catalogue and idempotent-order parsing without spending money or importing products by default; 69 focused/regression tests and typecheck pass, including in-progress status readback without another purchase.
 - [ ] Obtain and save the full API key through the existing admin-only supplier settings; the user supplied only a masked suffix, so live connection testing is blocked until then.
-- [ ] Import/list products only if the user chooses that option; no catalogue or price changes before approval.
-- [ ] Decide the INR→USD conversion before any TechSell Pro catalogue import; no rate has been supplied and no products have been imported.
+- [ ] Import/list all TechSell Pro products after a successful connection, as the user selected; the user chose 1 USD = 100 INR, but the full API key is still missing so no live import has run.
+- [x] Use the user-supplied conversion rate of 1 USD = 100 INR before any TechSell Pro catalogue import; preserve the original INR values in the internal API payload while storing converted USD costs.

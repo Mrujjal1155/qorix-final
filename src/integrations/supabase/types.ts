@@ -2281,6 +2281,7 @@ export type Database = {
         Row: {
           api_key: string | null
           base_url: string
+          cost_conversion_rate: number | null
           created_at: string
           id: string
           is_enabled: boolean
@@ -2294,6 +2295,7 @@ export type Database = {
         Insert: {
           api_key?: string | null
           base_url: string
+          cost_conversion_rate?: number | null
           created_at?: string
           id?: string
           is_enabled?: boolean
@@ -2307,6 +2309,7 @@ export type Database = {
         Update: {
           api_key?: string | null
           base_url?: string
+          cost_conversion_rate?: number | null
           created_at?: string
           id?: string
           is_enabled?: boolean
