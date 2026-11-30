@@ -614,6 +614,11 @@ function isTechSellPro(s: SupplierRow) {
   }
 }
 
+/** True when the supplier documents that a repeated request ID returns the original order and never charges again. */
+export function supplierReplaysRequestId(s: SupplierRow): boolean {
+  return isTechSellPro(s);
+}
+
 function assertTechSellProBase(s: SupplierRow) {
   try {
     const url = new URL(s.base_url);

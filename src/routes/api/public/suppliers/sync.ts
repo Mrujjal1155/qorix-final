@@ -30,6 +30,12 @@ async function run({ request }: { request: Request }) {
     } catch (e) {
       console.error("Pre-order drain failed:", e);
     }
+    try {
+      const { recoverInterruptedBotSupplierOrders } = await import("@/lib/suppliers/fulfil.server");
+      await recoverInterruptedBotSupplierOrders();
+    } catch (e) {
+      console.error("Interrupted supplier order recovery failed:", e);
+    }
     if (!watchInBackground) await watch;
     return Response.json({ ok: true, ...res });
   } catch (e) {

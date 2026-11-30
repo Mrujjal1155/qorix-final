@@ -2,6 +2,12 @@
 // Used by the bot admin panel ("Retry API delivery") and the website admin orders page.
 
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import {
+  BOT_SUPPLIER_RECOVERY_GRACE_MS,
+  botSupplierRetryPlan,
+  interruptedBotSupplierOrder,
+  type BotSupplierRetryPlan,
+} from "@/lib/suppliers/bot-attempt";
 
 const db = supabaseAdmin as any;
 
@@ -171,8 +177,21 @@ export async function retrySupplierDelivery(orderId: string): Promise<RetryResul
     return { ok: false, reason: "Earlier delivery requires reconciliation before another purchase" };
   if (insight && (order.meta?.paid !== true || order.meta?.refunded === true || order.meta?.awaiting_payment === true || order.status !== "pending"))
     return { ok: false, reason: "Only paid, non-refunded pending orders can recover Insight delivery" };
+  // Bot orders that saved a request ID before buying: replay it on suppliers
+  // that return the original order, otherwise stop for review — never buy twice.
+  let plan: BotSupplierRetryPlan | null = null;
+  if (!insight && !order.reseller_id) {
+    const { supplierReplaysRequestId } = await import("@/lib/suppliers/api.server");
+    plan = botSupplierRetryPlan(order.meta, supplierReplaysRequestId(sup));
+    if (plan.kind === "review") {
+      // Not saved as supplier_error: that field marks a definite failure that may be bought again.
+      return { ok: false, reason: "The first supplier purchase may already be complete. Check the supplier panel and use Deliver now — no new purchase was made." };
+    }
+  }
   const reference = insight
     ? undefined
+    : plan?.kind === "replay"
+    ? plan.requestId
     : `qorix-retry-${order.id}-${Date.now()}`;
 
   // Advisory only: some supplier balance endpoints under-report (or return 0)
@@ -204,8 +223,15 @@ export async function retrySupplierDelivery(orderId: string): Promise<RetryResul
     delete meta.supplier_error;
     delete meta.supplier_error_at;
     if (res.code) meta.supplier_order_id = String(res.code).slice(0, 120);
-    const { error: saveError } = await db.from("orders").update({ status: "completed", delivered_content: content, meta }).eq("id", order.id);
+    const { data: saved, error: saveError } = await db
+      .from("orders")
+      .update({ status: "completed", delivered_content: content, meta })
+      .eq("id", order.id)
+      .neq("status", "completed")
+      .select("id");
     if (insight && saveError) throw new Error("Delivery received but could not be saved; press Retry again to load the same delivery (no new charge)");
+    // A parallel retry/recovery already completed it: never message the buyer twice.
+    if (!saveError && !(saved ?? []).length) return { ok: true, reason: "Order was already completed", items: res.items };
     // Bot orders are announced by the bot flow; website orders are announced here.
     if ((order as any).source === "website") {
       const { announceOrderSale } = await import("@/lib/bot/engine.server");
@@ -272,4 +298,64 @@ export async function retrySupplierDelivery(orderId: string): Promise<RetryResul
   }
 
 
+}
+
+/**
+ * Bot orders whose supplier purchase stopped mid-way (the worker ended before
+ * the result was saved). Replay-safe suppliers are read back with the saved
+ * request ID — never a new purchase; other suppliers go to the admin for review.
+ * Each order is tried automatically once.
+ */
+export async function recoverInterruptedBotSupplierOrders(limit = 3): Promise<number> {
+  const cutoff = new Date(Date.now() - BOT_SUPPLIER_RECOVERY_GRACE_MS).toISOString();
+  const { data, error } = await db
+    .from("orders")
+    .select("id,order_no,telegram_id,product_id,product_name,quantity,status,source,reseller_id,delivered_content,meta")
+    .eq("status", "pending")
+    .is("delivered_content", null)
+    .not("meta->>supplier_request_id", "is", null)
+    .is("meta->>supplier_error", null)
+    .is("meta->>supplier_auto_recovery_at", null)
+    .lt("meta->>supplier_attempt_at", cutoff)
+    .order("created_at", { ascending: true })
+    .limit(limit);
+  if (error) throw new Error("Interrupted supplier order recovery will retry.");
+  let delivered = 0;
+  for (const order of (data ?? []) as any[]) {
+    if (!interruptedBotSupplierOrder(order, Date.now())) continue;
+    const meta = { ...((order.meta as any) ?? {}), supplier_auto_recovery_at: new Date().toISOString() };
+    // Claim once: only one tick may handle this order.
+    const { data: claimed } = await db
+      .from("orders")
+      .update({ meta })
+      .eq("id", order.id)
+      .eq("status", "pending")
+      .is("meta->>supplier_auto_recovery_at", null)
+      .select("id");
+    if (!(claimed ?? []).length) continue;
+    const r = await retrySupplierDelivery(String(order.id)).catch((e) => ({
+      ok: false,
+      reason: e instanceof Error ? e.message : String(e),
+    }) as RetryResult);
+    if (r.ok) {
+      delivered++;
+      continue;
+    }
+    try {
+      const { notifyAdmins } = await import("@/lib/bot/engine.server");
+      await notifyAdmins(
+        `⚠️ <b>Supplier purchase interrupted — order #${order.order_no}</b>\n` +
+          `${order.quantity}× ${esc(order.product_name)}\nBuyer: <code>${order.telegram_id}</code>\n` +
+          `Automatic recovery: <code>${esc(r.reason ?? "Unknown")}</code>\n` +
+          `<i>Check the supplier panel before any retry, then deliver manually if needed.</i>`,
+        [
+          [{ text: "🔁 Retry API delivery", callback_data: `adm:ar:${order.id}` }],
+          [{ text: "🚚 Deliver now", callback_data: `adm:od:${order.id}` }],
+        ],
+      );
+    } catch {
+      /* admin notice is best effort */
+    }
+  }
+  return delivered;
 }

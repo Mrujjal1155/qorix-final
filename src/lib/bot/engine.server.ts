@@ -6549,6 +6549,25 @@ async function fulfillCheckout(
                 reserved.meta = { ...reserved.meta, insight_reference: insightReference };
               } else insightReference = `qorix-${chatId}-${p.id}-${Date.now()}`;
             }
+            // Save a fixed request ID on the paid order before buying, so an
+            // interrupted purchase is read back later instead of bought twice.
+            let botRequestId: string | null = null;
+            if (!insightReference) {
+              const reserved = awaitingRows.find((row: any) => row.product_id === p.id && Number(row.quantity) === Number(l.qty));
+              if (reserved) {
+                const { data: current, error: readError } = await db.from("orders").select("meta").eq("id", reserved.id).maybeSingle();
+                if (readError || !current) throw new Error("Could not read the paid order; no purchase attempted");
+                const currentMeta = (current.meta ?? {}) as Record<string, any>;
+                const { botSupplierRequestId } = await import("@/lib/suppliers/bot-attempt");
+                botRequestId = typeof currentMeta["supplier_request_id"] === "string" && currentMeta["supplier_request_id"]
+                  ? String(currentMeta["supplier_request_id"])
+                  : botSupplierRequestId(String(reserved.id));
+                const nextMeta = { ...currentMeta, supplier_request_id: botRequestId, supplier_attempt_at: new Date().toISOString() };
+                const { error } = await db.from("orders").update({ meta: nextMeta }).eq("id", reserved.id);
+                if (error) throw new Error("Could not save the purchase reference; no purchase attempted");
+                reserved.meta = nextMeta;
+              }
+            }
             // Buy against the supplier's live product id (it can rotate between
             // syncs) so a fresh order never hits a dead id.
             let externalId = String(p.supplier_external_id);
@@ -6576,7 +6595,7 @@ async function fulfillCheckout(
               sup as any,
               externalId,
               l.qty,
-              insightReference ?? `qorix-${chatId}-${p.id}-${Date.now()}`,
+              insightReference ?? botRequestId ?? `qorix-${chatId}-${p.id}-${Date.now()}`,
             );
             supplierRef = res.code ? String(res.code) : null;
             if (res.items.length) {

@@ -119,10 +119,17 @@ export const Route = createFileRoute("/api/public/telegram/webhook")({
 
         // Telegram delivers updates in order and retries one that times out, so a
         // single hung update would block every later click. Answer within 25s.
-        await Promise.race([
-          Promise.allSettled([handle, track]),
-          new Promise((resolve) => setTimeout(resolve, 25_000)),
-        ]);
+        let finished = false;
+        const all = Promise.allSettled([handle, track]).then(() => {
+          finished = true;
+        });
+        await Promise.race([all, new Promise((resolve) => setTimeout(resolve, 25_000))]);
+        // Keep a slow update (e.g. a supplier purchase) running after the reply
+        // instead of letting the worker drop it mid-way.
+        if (!finished) {
+          const { backgroundWaitUntil } = await import("@/lib/bg.server");
+          backgroundWaitUntil(all);
+        }
         return Response.json({ ok: true });
       },
     },

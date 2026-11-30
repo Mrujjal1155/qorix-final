@@ -12,12 +12,12 @@ mock.module("@/integrations/supabase/client.server", () => ({ supabaseAdmin: {
   from(table: string) {
     let patch: any;
     const q: any = {
-      select: () => q, eq: () => q, order: () => q, limit: () => q,
+      select: () => q, eq: () => q, neq: () => q, order: () => q, limit: () => q,
       update: (value: any) => { patch = value; return q; },
       maybeSingle: async () => ({ data: table === "orders" ? order : table === "products" ? { id: "product", supplier_id: supplier.id, supplier_external_id: "46" } : table === "suppliers" ? supplier : { cost_price: 4 } }),
       then: (resolve: (value: unknown) => void) => {
         if (patch && !failSave) order = { ...order, ...patch };
-        resolve({ data: null, error: failSave ? { message: "fixture write failed" } : null });
+        resolve({ data: patch && !failSave ? [{ id: order.id }] : null, error: failSave ? { message: "fixture write failed" } : null });
       },
     };
     return q;
