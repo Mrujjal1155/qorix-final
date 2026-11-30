@@ -4,9 +4,12 @@ import { timingSafeEqual } from "node:crypto";
 /**
  * Cron-friendly endpoint that auto-approves Binance Pay / USDT deposits.
  * Point pg_cron (or any scheduler) at it every minute.
- * Always requires scheduler authentication; missing configuration fails closed.
+ * Always requires scheduler authentication (dedicated or shared cron secret);
+ * missing configuration fails closed.
  */
 async function run(request: Request) {
+  // Accept either the dedicated Binance secret (when configured) or the shared
+  // scheduler secret used by every other cron job. Both fail closed.
   const secret = process.env["BINANCE_CRON_SECRET"];
   let authorized = false;
   if (secret) {
@@ -14,7 +17,8 @@ async function run(request: Request) {
     const a = Buffer.from(provided);
     const b = Buffer.from(secret);
     authorized = a.length === b.length && timingSafeEqual(a, b);
-  } else {
+  }
+  if (!authorized) {
     const { isCronAuthorized } = await import("@/lib/cron-auth.server");
     authorized = await isCronAuthorized(request).catch(() => false);
   }

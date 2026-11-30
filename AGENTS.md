@@ -22,7 +22,7 @@
 - Checkout payment branding uses local imported image assets inside design-system selection buttons; artwork changes must not affect gateway availability or payment handlers.
 - Safe projections: public product readers use the server-only `public_products` view (raw `products` stays admin-only through RLS); reseller product/order responses use explicit projections with fixed client-safe database errors; customer order history uses a service-role-only RPC after verified authentication so raw orders.meta never reaches customers, while admin RLS stays intact.
 - Reseller webhook saving and sending share HTTPS/public-DNS checks and never follow redirects; DNS preflight does not pin resolution and is not complete DNS-rebinding protection.
-- Public payment cron routes must fail closed and accept scheduler credentials only in headers, never URLs.
+- Payment cron routes fail closed, read credentials from headers only, and always accept the shared cron_secret.
 - Fulfill charged reseller own-stock orders through the service-role-only atomic stock/order RPC in normal purchase and recovery; run bounded recovery on the existing notify tick so interruptions cannot cause repeat debits or orphaned stock claims.
 - Telegram catalogue rules live in shared pure helpers: favorites use the entire visibility/availability-filtered catalogue, grouped and paginated before user prices (legacy saved picks do not restrict it, distinct same-name rows survive); category visibility keeps empty active channel-permitted categories, loads sold-out rows only for valid category browsing, and filters availability explicitly for favorites/All Products.
 - Admin supplier/reseller colour chips take their hues from `src/lib/supplier-colors.ts` so one supplier keeps one colour everywhere; new screens import them instead of redefining a palette.
@@ -33,7 +33,7 @@
 - In-house retry uses a service-role-only atomic stock/order RPC and reuses saved delivery; unpaid/refunded orders cannot claim stock and retry never debits a wallet. Mobile and desktop actions share `canRetryInhouseOrder` so completed or non-recoverable orders never expose it; supplier API actions stay separate.
 - Live updates use error-swallowing DB triggers into live_update_events and the existing notify tick. Bot/website/reseller sales are masked purchase posts with no customer emails; livePostKeyboard links Buy Now to the configured bot, resolving icons server-side by order/product IDs in bounded reads; top-up/member posts stay plain.
 - Reseller recovery uses rate-limited Supabase resetPasswordForEmail and public /reset-password with verified recovery sessions; updateUser sends only password, preserving profiles and never storing tokens. Recovery/login stay open during maintenance.
-- Supplier sync never overwrites an existing supplier product's texts (name, description, important_note, quick_guide, image_url, delivery_time, details) — patches come from the pure `existingProductSyncPatch` in `src/lib/suppliers/sync-patch.ts` (stock, price, supplier-off `is_active: false` only); new products still receive supplier texts when first listed.
+- Supplier sync patches existing products only via pure `existingProductSyncPatch` (`src/lib/suppliers/sync-patch.ts`): stock, price, supplier-off deactivation; texts stay admin-owned, new products get supplier texts.
 - Admin orders render through the shared `OrderCard` (one order per card on every screen size) with the dense table kept behind a persisted Cards/Table toggle; browser-storage view state is read only after hydration so server markup never mismatches.
 - Admin themes are root-provided, allowlisted and persisted after hydration; document-root skin classes theme admin/login/portals, are removed elsewhere, and palettes remain in global CSS.
 - Telegram tables share pure builders and send/edit fallback only on definitive format rejection, never uncertain failure. Wallet history keeps ledger/payment attempts separate and reads only the verified private-chat sender to preserve accounting/privacy.
@@ -52,6 +52,4 @@
 - Mobile wallet connect reuses fresh Telegram login authorization to sign into the existing linked account across browsers, never reassigns its wallet. Hosted connected checkouts resolve identity server-side through authenticated wrappers and share gateway creation helpers with guest checkout.
 - Insight initial delivery permits one refund-verified replacement; admin Retry reuses a completed first purchase or buys with a fixed per-order idempotency key so repeats never double-charge.
 - Bot links use single-use private consent and bounded product/quantity/checkout/deposit paths; never trust usernames.
-
-
 - Balance mirror triggers guard with tx-local `app.unified_balance_sync`, not trigger depth, so nested changes still mirror.
