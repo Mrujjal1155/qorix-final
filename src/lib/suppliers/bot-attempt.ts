@@ -10,20 +10,23 @@ export function botSupplierRequestId(orderId: string): string {
 }
 
 export type BotSupplierRetryPlan =
+  | { kind: "lookup"; requestId: string }
   | { kind: "replay"; requestId: string }
   | { kind: "review" }
   | { kind: "fresh" };
 
 /**
  * How a retry may proceed for an order.
+ * - lookup: read the original purchase by reference; never submit a new purchase.
  * - replay: the supplier returns the original order for a repeated request ID.
  * - review: the earlier purchase outcome is unknown and cannot be replayed safely.
  * - fresh: no saved attempt (legacy), or a recorded failure on a non-replay supplier.
  */
-export function botSupplierRetryPlan(meta: unknown, supplierReplays: boolean): BotSupplierRetryPlan {
+export function botSupplierRetryPlan(meta: unknown, supplierReplays: boolean, supplierLookup = false): BotSupplierRetryPlan {
   const m = (meta ?? {}) as Record<string, unknown>;
   const requestId = typeof m["supplier_request_id"] === "string" ? String(m["supplier_request_id"]).trim() : "";
   if (!requestId) return { kind: "fresh" };
+  if (supplierLookup) return { kind: "lookup", requestId };
   if (supplierReplays) return { kind: "replay", requestId };
   return m["supplier_error"] ? { kind: "fresh" } : { kind: "review" };
 }

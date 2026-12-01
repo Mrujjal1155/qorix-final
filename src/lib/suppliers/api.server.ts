@@ -619,6 +619,38 @@ export function supplierReplaysRequestId(s: SupplierRow): boolean {
   return isTechSellPro(s);
 }
 
+/** Routeis documents GET /orders?externalOrderId=... for lost responses. */
+export function supplierSupportsOrderLookup(s: SupplierRow): boolean {
+  return isRouteis(s);
+}
+
+/** Read an existing Routeis purchase only. Missing/processing orders never create a new one. */
+export async function supplierRecoverOrder(
+  s: SupplierRow, requestId: string, qty: number,
+): Promise<{ code: string | null; items: string[] }> {
+  if (!supplierSupportsOrderLookup(s)) throw new Error("Supplier order lookup is unavailable; manual review required");
+  const base = new URL(s.base_url);
+  if (base.protocol !== "https:" || base.hostname !== "api.cmpdr.dev" ||
+    base.username || base.password || base.search || base.hash || base.port ||
+    !["", "/"].includes(base.pathname)) throw new Error("Unsupported supplier lookup address");
+  // Initial Routeis purchases use the same sanitized 64-character reference.
+  const externalOrderId = requestId.replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 128).padEnd(8, "0").slice(0, 64);
+  const list = await call(s, `/v1/orders?externalOrderId=${encodeURIComponent(externalOrderId)}&page=1&limit=20`, { oneShot: true });
+  const rows = Array.isArray(list?.data) ? list.data : Array.isArray(list?.orders) ? list.orders : [];
+  const matches = rows.filter((row: any) => row?.externalOrderId === externalOrderId);
+  if (matches.length !== 1 || !matches[0]?.orderCode) throw new Error("Original supplier order not uniquely found; manual review required — no new purchase made");
+  const code = String(matches[0].orderCode);
+  const detail = await call(s, `/v1/orders/${encodeURIComponent(code)}`, { oneShot: true });
+  if (detail?.externalOrderId !== externalOrderId || detail?.orderCode !== code || Number(detail?.quantity) !== qty)
+    throw new Error("Supplier order reference or quantity mismatch; manual review required");
+  if (String(detail?.status ?? "").toUpperCase() !== "COMPLETED")
+    throw new Error("Original supplier order is not completed yet; no new purchase made");
+  const raw = firstDeliveryItems(detail?.lines, detail?.delivery?.lines, detail?.delivery?.content);
+  const items = splitBulkDelivery(raw.map(formatDeliveryItem).filter(Boolean), qty);
+  if (items.length !== qty) throw new Error("Original supplier delivery is incomplete; manual review required");
+  return { code, items };
+}
+
 function assertTechSellProBase(s: SupplierRow) {
   try {
     const url = new URL(s.base_url);

@@ -1,1 +1,2 @@
 - /reseller/docs uses the classic step-by-step layout and documents only live v1 behaviour; reseller delivery failures read "Product temporarily unavailable", never supplier details.
+- Verified OxaPay webhook/return settlement registers with the existing execution-context bridge before responding, or awaits without background support; payment verification stays in settlement so acknowledgements never authorize credit.

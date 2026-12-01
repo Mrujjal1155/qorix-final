@@ -383,3 +383,8 @@
 - [x] Show category plans with product Premium icons, price and stock in the same bordered table in Classic and Simple; reuse category banners/descriptions and preserve existing buttons, availability and checkout.
 - [x] Verify category and rich-message regressions without real orders or live Telegram sends; 19 tests pass and preview build OK.
 - [ ] Verify appearance in real Telegram after separately approved publication; blocked by no publication/send permission.
+
+## OxaPay interrupted supplier delivery — 2026-12-01
+- [x] Protect verified OxaPay webhook/return settlement with existing background execution and awaited fallback; preserve payment/price/deadline rules. Unsigned local callback returns 401.
+- [x] Recover saved Lojinha supplier attempts through documented reference GET and detail GET only (no purchase POST); check matching reference, quantity and complete delivery. Paid-only retry, conditional save and no send on save failure/concurrent cancellation verified; 82 focused/regression tests pass independently with mocked supplier/Telegram. No historical repair, real spending, messages or deployment.
+- [ ] Verify live payment/delivery after separately approved publication and real spending; blocked by deployment/payment permission and external authenticated access. Historical orders remain untouched.

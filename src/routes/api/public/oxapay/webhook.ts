@@ -29,8 +29,20 @@ export const Route = createFileRoute("/api/public/oxapay/webhook")({
         const status = String(body?.status ?? "").toLowerCase();
         if (status === "paid" || status === "manual_accept") {
           const { settleOxapay } = await import("@/lib/oxapay-settle.server");
-          const r = await settleOxapay(trackId);
-          if (!r.ok) console.error(`[oxapay] webhook ${trackId}: ${r.reason}`);
+          const { backgroundWaitUntil } = await import("@/lib/bg.server");
+          const work = settleOxapay(trackId).then((r) => {
+            if (!r.ok) console.error(`[oxapay] webhook ${trackId}: ${r.reason}`);
+          }).catch((error) => {
+            console.error("[oxapay] webhook settlement interrupted:", error);
+            throw error;
+          });
+          // Register before replying: supplier fulfilment must retain the same
+          // invocation after OxaPay receives its acknowledgement. Local runtimes
+          // without waitUntil must await it instead of dropping the work.
+          if (!backgroundWaitUntil(work)) {
+            try { await work; }
+            catch { return new Response("retry", { status: 503 }); }
+          }
         }
         return new Response("ok", { headers: { "Content-Type": "text/plain" } });
       },

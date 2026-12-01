@@ -20,7 +20,9 @@ export const Route = createFileRoute("/api/public/oxapay/return")({
           const track = String(row?.meta?.oxapay_track_id ?? "");
           if (track) {
             const { settleOxapay } = await import("@/lib/oxapay-settle.server");
-            await settleOxapay(track).catch((e) => console.error("[oxapay] return settle failed:", e));
+            const { backgroundWaitUntil } = await import("@/lib/bg.server");
+            const work = settleOxapay(track).catch((e) => console.error("[oxapay] return settle failed:", e));
+            if (!backgroundWaitUntil(work)) await work;
           }
         }
         return new Response(null, {

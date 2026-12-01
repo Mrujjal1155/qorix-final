@@ -153,18 +153,8 @@ export async function retrySupplierDelivery(orderId: string): Promise<RetryResul
   if (order.meta?.reseller_owner_rule)
     return { ok: false, reason: "Delivery outcome needs reconciliation before retry" };
 
-  // Always order against the supplier's live id/stock/cost, never a stale snapshot.
-  let liveCost: number | undefined;
-  try {
-    const { refreshLiveStock } = await import("@/lib/suppliers/live-stock.server");
-    const live = await refreshLiveStock(String(product.id), 8000);
-    if (live) {
-      product.supplier_external_id = live.external_id;
-      liveCost = live.price;
-    }
-  } catch {
-    /* fall back to the stored id */
-  }
+  if (order.meta?.supplier_request_id && (order.meta?.paid !== true || order.meta?.refunded === true || order.meta?.awaiting_payment === true || order.status !== "pending"))
+    return { ok: false, reason: "Only paid, non-refunded pending orders can recover supplier delivery" };
 
   const { data: sup } = await db.from("suppliers").select("*").eq("id", product.supplier_id).maybeSingle();
   if (!sup) return { ok: false, reason: "Supplier record not found" };
@@ -181,8 +171,8 @@ export async function retrySupplierDelivery(orderId: string): Promise<RetryResul
   // that return the original order, otherwise stop for review — never buy twice.
   let plan: BotSupplierRetryPlan | null = null;
   if (!insight && !order.reseller_id) {
-    const { supplierReplaysRequestId } = await import("@/lib/suppliers/api.server");
-    plan = botSupplierRetryPlan(order.meta, supplierReplaysRequestId(sup));
+    const { supplierReplaysRequestId, supplierSupportsOrderLookup } = await import("@/lib/suppliers/api.server");
+    plan = botSupplierRetryPlan(order.meta, supplierReplaysRequestId(sup), supplierSupportsOrderLookup(sup));
     if (plan.kind === "review") {
       // Not saved as supplier_error: that field marks a definite failure that may be bought again.
       return { ok: false, reason: "The first supplier purchase may already be complete. Check the supplier panel and use Deliver now — no new purchase was made." };
@@ -190,14 +180,27 @@ export async function retrySupplierDelivery(orderId: string): Promise<RetryResul
   }
   const reference = insight
     ? undefined
-    : plan?.kind === "replay"
+    : plan?.kind === "replay" || plan?.kind === "lookup"
     ? plan.requestId
     : `qorix-retry-${order.id}-${Date.now()}`;
+
+  // A lookup reads the original purchase, independent of today's stock/price/id.
+  let liveCost: number | undefined;
+  if (plan?.kind !== "lookup") {
+    try {
+      const { refreshLiveStock } = await import("@/lib/suppliers/live-stock.server");
+      const live = await refreshLiveStock(String(product.id), 8000);
+      if (live) {
+        product.supplier_external_id = live.external_id;
+        liveCost = live.price;
+      }
+    } catch { /* fall back to the stored id */ }
+  }
 
   // Advisory only: some supplier balance endpoints under-report (or return 0)
   // even when the API wallet is funded, so never block the purchase on it —
   // the supplier API itself is the authority and rejects unfunded orders.
-  const supplierCost = await supplierUnitCost(
+  const supplierCost = plan?.kind === "lookup" ? null : await supplierUnitCost(
     String(product.id),
     String(product.supplier_id),
     String(product.supplier_external_id),
@@ -208,7 +211,8 @@ export async function retrySupplierDelivery(orderId: string): Promise<RetryResul
     : { ok: true };
 
   try {
-    const res = insight ? await insightRetryDelivery(
+    const { supplierRecoverOrder } = await import("@/lib/suppliers/api.server");
+    const res = plan?.kind === "lookup" ? await supplierRecoverOrder(sup, plan.requestId, Number(order.quantity ?? 1)) : insight ? await insightRetryDelivery(
       sup, String(product.supplier_external_id), Number(order.quantity ?? 1), String(order.id), order.meta?.insight_reference,
     ) : await supplierOrderWithRetry(
       sup as any,
@@ -223,15 +227,23 @@ export async function retrySupplierDelivery(orderId: string): Promise<RetryResul
     delete meta.supplier_error;
     delete meta.supplier_error_at;
     if (res.code) meta.supplier_order_id = String(res.code).slice(0, 120);
-    const { data: saved, error: saveError } = await db
+    let saveQuery = db
       .from("orders")
       .update({ status: "completed", delivered_content: content, meta })
       .eq("id", order.id)
-      .neq("status", "completed")
-      .select("id");
-    if (insight && saveError) throw new Error("Delivery received but could not be saved; press Retry again to load the same delivery (no new charge)");
+      .neq("status", "completed");
+    if (plan?.kind === "lookup" || plan?.kind === "replay") {
+      saveQuery = saveQuery.eq("status", "pending").eq("meta->>paid", "true")
+        .not("meta", "cs", JSON.stringify({ refunded: true }))
+        .not("meta", "cs", JSON.stringify({ awaiting_payment: true }));
+    }
+    const { data: saved, error: saveError } = await saveQuery.select("id");
+    if (saveError) throw new Error("Delivery received but could not be saved; manual review or safe recovery required before delivery");
     // A parallel retry/recovery already completed it: never message the buyer twice.
-    if (!saveError && !(saved ?? []).length) return { ok: true, reason: "Order was already completed", items: res.items };
+    if (!(saved ?? []).length) {
+      const { data: current } = await db.from("orders").select("status").eq("id", order.id).maybeSingle();
+      return current?.status === "completed" ? { ok: true, reason: "Order was already completed" } : { ok: false, reason: "Order changed during recovery; no delivery sent" };
+    }
     // Bot orders are announced by the bot flow; website orders are announced here.
     if ((order as any).source === "website") {
       const { announceOrderSale } = await import("@/lib/bot/engine.server");

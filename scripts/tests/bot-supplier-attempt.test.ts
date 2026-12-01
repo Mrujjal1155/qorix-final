@@ -18,6 +18,12 @@ test('retry on a replay-safe supplier reuses the saved request ID (no second pur
   expect(botSupplierRetryPlan({ ...meta, supplier_error: 'timeout' }, true).kind).toBe('replay');
 });
 
+test('Lojinha lookup always reads the saved reference even after an earlier error, never a fresh purchase', () => {
+  const meta = { supplier_request_id: 'qorix-bot-5766', supplier_error: 'previous timeout' };
+  expect(botSupplierRetryPlan(meta, false, true)).toEqual({ kind: 'lookup', requestId: 'qorix-bot-5766' });
+  expect(botSupplierRetryPlan(meta, true, true).kind).toBe('lookup');
+});
+
 test('unknown outcome on a non-replay supplier needs review instead of buying again', () => {
   expect(botSupplierRetryPlan({ supplier_request_id: 'x' }, false).kind).toBe('review');
   expect(botSupplierRetryPlan({ supplier_request_id: 'x', supplier_error: 'rejected' }, false).kind).toBe('fresh');
