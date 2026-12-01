@@ -417,16 +417,10 @@ async function createWebsiteOrder(data: WebsiteOrderInput, owner: { telegram_id:
     // panel shows the result (found / not found) before anyone delivers.
     if (order?.id) {
       try {
-        if (data.payment_method.startsWith("chain_")) {
-          const { verifyBlockchainWebsiteOrder } = await import("@/lib/blockchain-settle.server");
-          await verifyBlockchainWebsiteOrder(String(order.id));
-        } else if (data.payment_method === "bybit") {
-          const { verifyBybitWebsiteOrder } = await import("@/lib/bybit-settle.server");
-          await verifyBybitWebsiteOrder(String(order.id));
-        } else {
-          const { verifyWebsiteOrderTxid } = await import("@/lib/website-binance-verify.server");
-          await verifyWebsiteOrderTxid(String(order.id));
-        }
+        // A match settles the order and starts delivery; keep that running even
+        // if the buyer closes the page or the connection drops.
+        const { keepAlive } = await import("@/lib/bg.server");
+        await keepAlive(verifyWebsitePayment(data.payment_method, String(order.id)));
       } catch (e) {
         console.error("[storefront] Binance TXID check failed:", e);
       }
@@ -503,6 +497,20 @@ async function createWebsiteOrder(data: WebsiteOrderInput, owner: { telegram_id:
       token: orderAccessToken(order?.order_no as number, data.customer_email),
     };
   }
+
+/** Gateway check for a typed TXID/Order ID; a match settles the order and starts delivery. */
+async function verifyWebsitePayment(paymentMethod: string, orderId: string): Promise<unknown> {
+  if (paymentMethod.startsWith("chain_")) {
+    const { verifyBlockchainWebsiteOrder } = await import("@/lib/blockchain-settle.server");
+    return verifyBlockchainWebsiteOrder(orderId);
+  }
+  if (paymentMethod === "bybit") {
+    const { verifyBybitWebsiteOrder } = await import("@/lib/bybit-settle.server");
+    return verifyBybitWebsiteOrder(orderId);
+  }
+  const { verifyWebsiteOrderTxid } = await import("@/lib/website-binance-verify.server");
+  return verifyWebsiteOrderTxid(orderId);
+}
 
 export const placeWebsiteOrder = createServerFn({ method: "POST" })
   .inputValidator(parseWebsiteOrderInput)
@@ -688,16 +696,9 @@ export const placeWebsiteTopup = createServerFn({ method: "POST" })
     }).select("id,order_no").maybeSingle();
     if (error || !order) throw new Error(error?.message?.includes("txid") ? "This transaction ID has already been used" : "Could not save the payment. Please try again.");
     try {
-      if (data.payment_method.startsWith("chain_")) {
-        const { verifyBlockchainWebsiteOrder } = await import("@/lib/blockchain-settle.server");
-        await verifyBlockchainWebsiteOrder(String(order.id));
-      } else if (data.payment_method === "bybit") {
-        const { verifyBybitWebsiteOrder } = await import("@/lib/bybit-settle.server");
-        await verifyBybitWebsiteOrder(String(order.id));
-      } else {
-        const { verifyWebsiteOrderTxid } = await import("@/lib/website-binance-verify.server");
-        await verifyWebsiteOrderTxid(String(order.id));
-      }
+      // Crediting continues even if the page is closed mid-check.
+      const { keepAlive } = await import("@/lib/bg.server");
+      await keepAlive(verifyWebsitePayment(data.payment_method, String(order.id)));
     } catch (e) { console.error("[topup] verification failed:", e); }
     const { data: after } = await supabaseAdmin.from("orders").select("status").eq("id", order.id).maybeSingle();
     return { id: String(order.id), order_no: Number(order.order_no), credited: after?.status === "credited" };

@@ -7,12 +7,39 @@
  * slower. Handing that work to `ctx.waitUntil()` lets the worker answer
  * immediately and finish the bookkeeping afterwards.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
+
 type Ctx = { waitUntil?: (p: Promise<unknown>) => void };
+
+/**
+ * Each request keeps its own execution context. A single shared variable let
+ * concurrent requests overwrite each other, so background work (a payment's
+ * supplier purchase/delivery) could be attached to a different, already
+ * finished request and be dropped.
+ */
+let storage: AsyncLocalStorage<Ctx | null> | null = null;
+try {
+  storage = new AsyncLocalStorage<Ctx | null>();
+} catch {
+  storage = null;
+}
 
 let currentCtx: Ctx | null = null;
 
 export function setExecutionCtx(ctx: unknown) {
   currentCtx = (ctx ?? null) as Ctx | null;
+}
+
+/** Runs one request with its own execution context for background work. */
+export function runWithExecutionCtx<T>(ctx: unknown, fn: () => T): T {
+  currentCtx = (ctx ?? null) as Ctx | null;
+  if (!storage) return fn();
+  return storage.run((ctx ?? null) as Ctx | null, fn);
+}
+
+function activeCtx(): Ctx | null {
+  const scoped = storage?.getStore();
+  return scoped === undefined ? currentCtx : scoped;
 }
 
 /**
@@ -21,14 +48,25 @@ export function setExecutionCtx(ctx: unknown) {
  */
 export function backgroundWaitUntil(work: Promise<unknown>): boolean {
   try {
-    if (typeof currentCtx?.waitUntil === "function") {
-      currentCtx.waitUntil(work.catch(() => {}));
+    const ctx = activeCtx();
+    if (typeof ctx?.waitUntil === "function") {
+      ctx.waitUntil(work.catch(() => {}));
       return true;
     }
   } catch {
     /* ctx already closed → caller awaits instead */
   }
   return false;
+}
+
+/**
+ * Payment confirmation and delivery work that the caller still awaits in full
+ * (same response as before), but which also keeps running if the buyer closes
+ * the page, the connection drops or a scheduler stops waiting.
+ */
+export function keepAlive<T>(work: Promise<T>): Promise<T> {
+  backgroundWaitUntil(work);
+  return work;
 }
 
 export type SettledWithin<T> = { done: true; value: T } | { done: false };

@@ -25,7 +25,10 @@ async function run(request: Request) {
   if (!authorized) return new Response("Unauthorized", { status: 401 });
 
   const { sweepBinanceDeposits } = await import("@/lib/bot/engine.server");
-  const result = await sweepBinanceDeposits(true);
+  const { keepAlive } = await import("@/lib/bg.server");
+  // A confirmed payment starts its purchase/delivery; keep it running even if
+  // the scheduler stops waiting for this response.
+  const result = await keepAlive(sweepBinanceDeposits(true));
   return Response.json({ ok: true, ...result });
 }
 

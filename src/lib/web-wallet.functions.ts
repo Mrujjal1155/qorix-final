@@ -84,12 +84,17 @@ export const purchaseWithWebWallet = createServerFn({ method: "POST" })
       throw new Error(safe.includes(error.message) ? error.message : "Could not place the wallet order. Please try again with the same checkout.");
     }
     const r = result as { id: string; order_no: number; email: string; changed: boolean };
-    if (r.changed) {
-      const { deliverWebsiteWalletOrder } = await import("@/lib/website-wallet.server");
-      await deliverWebsiteWalletOrder(r.id);
-    }
-    const { sendWebsiteOrderDelivery } = await import("@/lib/website-order-delivery.server");
-    await sendWebsiteOrderDelivery(r.id).catch(() => false);
+    // The wallet is already charged; keep the purchase/delivery running even if
+    // the buyer closes the page or the connection drops.
+    const { keepAlive } = await import("@/lib/bg.server");
+    await keepAlive((async () => {
+      if (r.changed) {
+        const { deliverWebsiteWalletOrder } = await import("@/lib/website-wallet.server");
+        await deliverWebsiteWalletOrder(r.id);
+      }
+      const { sendWebsiteOrderDelivery } = await import("@/lib/website-order-delivery.server");
+      await sendWebsiteOrderDelivery(r.id).catch(() => false);
+    })());
     const { orderAccessToken } = await import("@/lib/order-access.server");
     return { order_no: r.order_no, email: r.email, token: orderAccessToken(r.order_no, r.email) };
   });
@@ -140,7 +145,8 @@ export const submitWebDepositTxid = createServerFn({ method: "POST" })
     const { tid } = await linkedTelegram(context.userId);
     if (!tid) return { message: "Connect your Telegram wallet first.", credited: false };
     const { webSubmitDepositTxid } = await import("@/lib/bot/engine.server");
-    return await webSubmitDepositTxid(tid, data.id, data.txid);
+    const { keepAlive } = await import("@/lib/bg.server");
+    return await keepAlive(webSubmitDepositTxid(tid, data.id, data.txid));
   });
 
 export const getWebDeposit = createServerFn({ method: "POST" })

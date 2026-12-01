@@ -1093,7 +1093,8 @@ export const retryAutoDelivery = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
     const { retrySupplierDelivery } = await import("@/lib/suppliers/fulfil.server");
-    return await retrySupplierDelivery(data.id);
+    const { keepAlive } = await import("@/lib/bg.server");
+    return await keepAlive(retrySupplierDelivery(data.id));
   });
 
 export const checkSupplierBalances = createServerFn({ method: "GET" })
@@ -2589,7 +2590,8 @@ export const recheckOrderBinance = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
     const { verifyWebsiteOrderTxid } = await import("@/lib/website-binance-verify.server");
-    return verifyWebsiteOrderTxid(data.id);
+    const { keepAlive } = await import("@/lib/bg.server");
+    return keepAlive(verifyWebsiteOrderTxid(data.id));
   });
 
 /** Cost per unit saved on the order at purchase time; falls back to the current cost for older orders. Unknown cost = 0. */

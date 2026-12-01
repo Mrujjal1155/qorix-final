@@ -605,7 +605,8 @@ export const checkAutoTopUp = createServerFn({ method: "POST" })
     const { reseller } = await resolveReseller(context as any);
     if (!reseller) throw new Error("No reseller account linked to this login");
     const { verifyResellerTopup } = await import("@/lib/bot/engine.server");
-    return await verifyResellerTopup(reseller.id, String(data.id), String(data.txId ?? "").trim().slice(0, 128));
+    const { keepAlive } = await import("@/lib/bg.server");
+    return await keepAlive(verifyResellerTopup(reseller.id, String(data.id), String(data.txId ?? "").trim().slice(0, 128)));
   });
 
 export const listAutoTopUps = createServerFn({ method: "GET" })

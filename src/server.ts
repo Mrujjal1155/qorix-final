@@ -52,9 +52,10 @@ export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       // Let bookkeeping run after the response instead of delaying it.
+      let runScoped: <T>(fn: () => T) => T = (fn) => fn();
       try {
-        const { setExecutionCtx } = await import("./lib/bg.server");
-        setExecutionCtx(ctx);
+        const { runWithExecutionCtx } = await import("./lib/bg.server");
+        runScoped = (fn) => runWithExecutionCtx(ctx, fn);
       } catch {
         /* non-worker runtime → background work is awaited inline */
       }
@@ -66,7 +67,7 @@ export default {
         console.error("Webhook ensure skipped:", error);
       }
       const handler = await getServerEntry();
-      const response = await handler.fetch(request, env, ctx);
+      const response = await runScoped(() => handler.fetch(request, env, ctx));
       const out = await normalizeCatastrophicSsrResponse(response);
       try {
         out.headers.set("X-Frame-Options", "SAMEORIGIN");

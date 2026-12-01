@@ -461,8 +461,11 @@ let settingsGeneration = 0;
 /** Background work that must not block the Telegram reply. */
 const background: Promise<unknown>[] = [];
 function defer(work: Promise<unknown> | (() => Promise<unknown>)) {
-  const p = typeof work === "function" ? work() : work;
-  background.push(Promise.resolve(p).catch(() => {}));
+  const p = Promise.resolve(typeof work === "function" ? work() : work).catch(() => {});
+  // Attach it to the request that started it (Telegram, website or scheduler)
+  // so it is never left waiting for some later Telegram update to flush it.
+  if (backgroundWaitUntil(p)) return;
+  background.push(p);
 }
 /**
  * Bookkeeping runs after the reply. On Cloudflare it is handed to
