@@ -30,3 +30,25 @@ export function backgroundWaitUntil(work: Promise<unknown>): boolean {
   }
   return false;
 }
+
+export type SettledWithin<T> = { done: true; value: T } | { done: false };
+
+/**
+ * Keeps `work` alive after the response (so a closed page or a dropped
+ * connection cannot stop a payment's purchase/delivery half-way), and waits up
+ * to `waitMs` for its result so the caller can still show it when it is quick.
+ * Runtimes without waitUntil await the work fully instead of dropping it.
+ */
+export async function settleWithin<T>(work: Promise<T>, waitMs: number): Promise<SettledWithin<T>> {
+  const tracked = work.then((value) => ({ done: true as const, value }));
+  if (!backgroundWaitUntil(work)) return tracked;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<{ done: false }>((resolve) => {
+    timer = setTimeout(() => resolve({ done: false }), waitMs);
+  });
+  try {
+    return await Promise.race([tracked, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}

@@ -20,12 +20,17 @@ async function run({ request }: { request: Request }) {
   const { reconcileProductPremiumIcons } = await import("@/lib/product-premium-sync.server");
   const { drainWebsiteOrderDeliveries } = await import("@/lib/website-order-delivery.server");
   const { recoverWebsiteFulfillment } = await import("@/lib/website-fulfillment.server");
+  // EPS rechecks can settle a payment and start its supplier purchase; keep
+  // that alive even if the scheduler stops waiting for this response.
+  const { backgroundWaitUntil } = await import("@/lib/bg.server");
+  const epsSweep = sweepEpsDeposits().catch(() => ({ error: "Payment verification will retry" }));
+  backgroundWaitUntil(epsSweep);
   try {
     const [res, recovered, resellerRecovered] = await Promise.all([
       drainAllNotifications(),
       recoverPaidOrders().catch((e) => ({ error: String(e) })),
       recoverChargedResellerStock().catch(() => ({ error: "Stock recovery will retry" })),
-      sweepEpsDeposits().catch(() => ({ error: "Payment verification will retry" })),
+      epsSweep,
       drainLiveUpdates().catch(() => ({ error: "Live updates will retry" })),
       sweepBybitDeposits().catch(() => ({ error: "Bybit verification will retry" })),
       sweepBlockchainDeposits().catch(() => ({ error: "Blockchain verification will retry" })),

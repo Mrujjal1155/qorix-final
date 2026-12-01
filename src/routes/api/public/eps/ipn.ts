@@ -69,8 +69,22 @@ async function run(request: Request) {
   }
 
   const { dispatchEpsPayment } = await import("@/lib/eps-dispatch.server");
-  const result = await dispatchEpsPayment(mtid, etid || null);
+  const { backgroundWaitUntil } = await import("@/lib/bg.server");
+  const work = dispatchEpsPayment(mtid, etid || null).then((r) => {
+    if (!r.ok) console.error(`[eps] IPN ${mtid || etid}: ${r.reason ?? "not settled"}`);
+    return r;
+  });
+  // Register before replying: the supplier purchase and delivery that follow a
+  // verified payment must finish even if EPS closes the connection early.
+  if (backgroundWaitUntil(work)) {
+    return Response.json({ ok: true, message: "accepted" }, { headers: { "Cache-Control": "no-store" } });
+  }
 
+  // Local runtimes without waitUntil: wait for the result as before.
+  const result: { ok: boolean; reason?: string; orderNo?: number } = await work.catch(() => ({
+    ok: false,
+    reason: "Payment verification will retry.",
+  }));
   // Always 200 so EPS does not hammer us; the body says what happened.
   return Response.json(
     { ok: result.ok, order_no: result.orderNo ?? null, message: result.reason ?? "ok" },

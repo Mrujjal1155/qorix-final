@@ -24,6 +24,9 @@ function redirect(location: string) {
   return new Response(null, { status: 302, headers: { Location: location, "Cache-Control": "no-store" } });
 }
 
+/** How long the page waits to show the final result; the work itself never stops. */
+const RESULT_WAIT_MS = 8000;
+
 async function run(request: Request) {
   const url = new URL(request.url);
   const wallet = url.searchParams.get("wallet") === "1";
@@ -48,7 +51,22 @@ async function run(request: Request) {
   }
 
   const { settleEpsPayment } = await import("@/lib/eps-settle.server");
-  const result = await settleEpsPayment(mtid, etid || null);
+  const { settleWithin } = await import("@/lib/bg.server");
+  // The buyer may close this page at once; settlement (and the supplier
+  // purchase/delivery after it) keeps running in the background regardless.
+  const outcome = await settleWithin(settleEpsPayment(mtid, etid || null), RESULT_WAIT_MS).catch((error) => {
+    console.error("[eps] return settlement interrupted:", error);
+    return { done: false as const };
+  });
+  if (!outcome.done) {
+    return page(
+      "Confirming your payment",
+      `We are still confirming this payment with EPS. ${wallet ? "Your wallet updates automatically once it clears." : "Your order page updates automatically once it clears."}`,
+      wallet ? "/account" : "/track",
+      wallet ? "Back to wallet" : "Track my order",
+    );
+  }
+  const result = outcome.value;
 
   if (result.ok && result.orderNo) {
     return redirect(wallet ? "/account" : `/track?order=${result.orderNo}`);

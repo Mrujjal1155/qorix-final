@@ -18,6 +18,9 @@ a{display:inline-block;margin-top:18px;background:#2f6bff;color:#fff;text-decora
   );
 }
 
+/** How long the page waits to show the final result; the work itself never stops. */
+const RESULT_WAIT_MS = 8000;
+
 async function run(request: Request) {
   const url = new URL(request.url);
   const dep = url.searchParams.get("dep");
@@ -43,14 +46,23 @@ async function run(request: Request) {
   if (state === "cancel")
     return page("Payment cancelled", "No money was taken. You can start a new payment any time.", botLink);
 
+  let settled = true;
   if (dep || mtid) {
     const { settleEpsBotPayment } = await import("@/lib/bot/engine.server");
-    const r = await settleEpsBotPayment(dep, mtid || null, tid || null);
-    if (r.ok)
+    const { settleWithin } = await import("@/lib/bg.server");
+    // The buyer may close this page at once; settlement (and the supplier
+    // purchase/delivery after it) keeps running in the background regardless.
+    const work = settleEpsBotPayment(dep, mtid || null, tid || null);
+    const r = await settleWithin(work, RESULT_WAIT_MS).catch((error) => {
+      console.error("[eps] bot return settlement interrupted:", error);
+      return { done: false as const };
+    });
+    if (r.done && r.value.ok)
       return page("Payment received", "Your payment is confirmed. Open the bot to continue.", botLink);
+    settled = r.done;
   }
 
-  if (state === "fail")
+  if (state === "fail" && settled)
     return page("Payment failed", "The bank or wallet declined this payment. Nothing was charged.", botLink);
 
   return page(
