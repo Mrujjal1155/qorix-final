@@ -81,7 +81,10 @@ function ResellersPage() {
     if (balFilter === "without" && has) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
-    return [r.email, r.name].some((f: any) => String(f ?? "").toLowerCase().includes(q));
+    const tq = q.replace(/^@/, "");
+    return [r.email, r.name, r.account_no, r.telegram?.id, r.telegram?.username, r.telegram?.first_name].some((f: any) =>
+      String(f ?? "").toLowerCase().includes(tq),
+    );
   });
 
   async function run(fn: () => Promise<unknown>, msg: string) {
@@ -133,7 +136,7 @@ function ResellersPage() {
             <div className="relative">
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                placeholder="Search reseller by email or name…"
+                placeholder="Search by name, email, Telegram username or ID…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="max-w-md pl-9"
@@ -164,6 +167,17 @@ function ResellersPage() {
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
                       {r.email || "no email"} · {r.stats.orders} orders · {money(r.stats.spent)} spent
+                    </p>
+                    <p className="truncate text-xs">
+                      {r.telegram ? (
+                        <span className="font-medium text-primary">
+                          Telegram: {r.telegram.username ? `@${r.telegram.username}` : (r.telegram.first_name ?? "no username")} · ID{" "}
+                          <span className="select-all">{r.telegram.id}</span>
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">No Telegram account linked</span>
+                      )}
+                      {r.account_no ? <span className="text-muted-foreground"> · API account #{r.account_no}</span> : null}
                     </p>
                   </div>
                   <div className="ml-auto flex items-center gap-2">

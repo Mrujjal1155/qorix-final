@@ -28,7 +28,7 @@ describe("Complete bot member pagination", () => {
     const calls: any[] = [];
     const users = Array.from({ length: 1708 }, (_, i) => ({ telegram_id: i + 1 }));
     const query: any = {};
-    for (const method of ["select", "gt", "lte", "eq", "ilike", "order"]) query[method] = (...args: any[]) => { calls.push([method, ...args]); return query; };
+    for (const method of ["select", "gt", "lte", "eq", "ilike", "order", "in"]) query[method] = (...args: any[]) => { calls.push([method, ...args]); return query; };
     query.range = async (start: number, end: number) => ({ data: users.slice(start, end + 1), count: users.length });
     return { sb: { from: () => query }, calls };
   }
@@ -43,6 +43,17 @@ describe("Complete bot member pagination", () => {
     expect(ids.length).toBe(1708);
     expect(new Set(ids).size).toBe(1708);
     expect(ids.at(-1)).toBe(1708);
+  });
+  test("each user row carries its linked API account, or null when there is none", async () => {
+    const query: any = {};
+    let table = "";
+    for (const method of ["select", "gt", "lte", "eq", "ilike", "order"]) query[method] = () => query;
+    query.range = async () => ({ data: [{ telegram_id: 6819372963 }, { telegram_id: 42 }], count: 2 });
+    query.in = async () => (table === "resellers" ? { data: [{ id: "r1", name: "Hack Antonymus", account_no: 520, is_active: true, telegram_id: 6819372963 }] } : { data: [] });
+    const sb = { from: (t: string) => { table = t; return query; } };
+    const result = await readBotUserPage(sb, botUserRequest.parse({}));
+    expect(result.rows[0].reseller).toEqual({ id: "r1", name: "Hack Antonymus", account_no: 520, is_active: true });
+    expect(result.rows[1].reseller).toBeNull();
   });
   test("normalizes search and applies contact and balance filters before paging", async () => {
     const { sb, calls } = database();

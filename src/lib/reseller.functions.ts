@@ -87,7 +87,18 @@ export const listResellers = createServerFn({ method: "GET" })
       stats[k].orders += 1;
       stats[k].spent += Number(o.total ?? 0);
     }
-    return (rows ?? []).map((r: any) => ({ ...r, stats: stats[r.id] ?? { orders: 0, spent: 0 } }));
+    // Linked Telegram account for each reseller, so an admin can see who is behind an API account.
+    const tgIds = [...new Set((rows ?? []).map((r: any) => Number(r.telegram_id)).filter((n: number) => Number.isFinite(n) && n > 0))];
+    const tg: Record<string, { username: string | null; first_name: string | null }> = {};
+    for (let i = 0; i < tgIds.length; i += 200) {
+      const { data: users } = await sb.from("bot_users").select("telegram_id,username,first_name").in("telegram_id", tgIds.slice(i, i + 200));
+      for (const u of users ?? []) tg[String(u.telegram_id)] = { username: u.username ?? null, first_name: u.first_name ?? null };
+    }
+    return (rows ?? []).map((r: any) => ({
+      ...r,
+      stats: stats[r.id] ?? { orders: 0, spent: 0 },
+      telegram: r.telegram_id ? { id: String(r.telegram_id), ...(tg[String(r.telegram_id)] ?? { username: null, first_name: null }) } : null,
+    }));
   });
 
 export const createReseller = createServerFn({ method: "POST" })

@@ -64,7 +64,20 @@ type BotUser = {
   is_banned?: boolean | null;
   contact_status?: ContactStatus;
   contact_status_at?: string | null;
+  reseller?: { id: string; name: string; account_no: number | null; is_active: boolean } | null;
 };
+
+function ApiAccount({ user }: { user: BotUser }) {
+  const r = user.reseller;
+  if (!r) return null;
+  return (
+    <p className="truncate text-xs font-medium text-primary">
+      API account: {r.name}
+      {r.account_no ? ` #${r.account_no}` : ""}
+      {r.is_active ? "" : " (disabled)"}
+    </p>
+  );
+}
 
 type TargetUser = { telegram_id: number; label: string; balance: number };
 
@@ -334,6 +347,7 @@ function UsersPage() {
                     <ContactBadge user={u} />
                   </div>
                   <p className="truncate text-xs text-muted-foreground">ID: {u.telegram_id}</p>
+                  <ApiAccount user={u} />
                 </div>
               </div>
               <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-secondary/50 p-2.5 text-center">
@@ -406,6 +420,7 @@ function UsersPage() {
                       <div className="min-w-0">
                         <p className="truncate font-medium">{userLabel(u)}</p>
                         <p className="text-xs text-muted-foreground">ID: {u.telegram_id}</p>
+                        <ApiAccount user={u} />
                       </div>
                     </div>
                   </td>

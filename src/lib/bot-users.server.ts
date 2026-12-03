@@ -11,5 +11,13 @@ export async function readBotUserPage(sb: any, input: BotUserRequest) {
   const start = input.page * BOT_USERS_PAGE_SIZE;
   const { data, count, error } = await query.range(start, start + BOT_USERS_PAGE_SIZE - 1);
   if (error) throw new Error("Could not load bot users");
-  return { rows: data ?? [], count: count ?? 0, page: input.page, pageSize: BOT_USERS_PAGE_SIZE };
+  // Linked API (reseller) account for each user on this page, so an admin can trace API orders to a person.
+  const ids = (data ?? []).map((u: any) => u.telegram_id);
+  const api: Record<string, { id: string; name: string; account_no: number | null; is_active: boolean }> = {};
+  if (ids.length) {
+    const { data: linked } = await sb.from("resellers").select("id,name,account_no,is_active,telegram_id").in("telegram_id", ids);
+    for (const r of linked ?? []) api[String(r.telegram_id)] = { id: r.id, name: r.name, account_no: r.account_no ?? null, is_active: !!r.is_active };
+  }
+  const rows = (data ?? []).map((u: any) => ({ ...u, reseller: api[String(u.telegram_id)] ?? null }));
+  return { rows, count: count ?? 0, page: input.page, pageSize: BOT_USERS_PAGE_SIZE };
 }
