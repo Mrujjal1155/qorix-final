@@ -1,6 +1,13 @@
 export function validBuyChoices(choices: number[]): boolean {
-  const [first, second, last] = choices;
-  return first !== undefined && second !== undefined && last !== undefined && choices.length === 3 && choices.every(n => Number.isSafeInteger(n) && n >= 1 && n <= 1000) && first > second && second > last;
+  return choices.length >= 1 && choices.length <= 3 && choices.every((n, i) =>
+    Number.isSafeInteger(n) && n >= 1 && n <= 1000 && (i === 0 || n < (choices[i - 1] ?? 0)));
+}
+
+export function buyChoicesFromInputs(inputs: string[]): number[] {
+  // Only trailing empty fallbacks are optional; a missing first/middle value is invalid.
+  const values = [...inputs];
+  while (values.length && values.at(-1)?.trim() === '') values.pop();
+  return values.map(value => value.trim() === '' ? NaN : Number(value));
 }
 
 export function chooseBuyQuantity(stock: number, choices: number[], rejected: number[] = []) {

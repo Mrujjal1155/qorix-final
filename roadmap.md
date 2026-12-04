@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Allow sold-out supplier watches from 1 piece with one required quantity and two optional descending fallbacks; shared input/server/SQL validation accepts 1–3 choices and completion uses the final configured choice. Provider minimums, single-success claims and existing orders preserved; 85 rule/SQL/adapter regressions pass and preview build OK. No real orders or publication.
+- [ ] Verify signed-in 1-piece watch save and real stock-arrival purchase; external unmanaged authentication prevents sandbox sign-in, and real spending/publication need separate permission.
+
 - [x] Audit every gateway (Binance/USDT, Bybit, blockchain, EPS, OxaPay, Stars, wallet, reseller top-up) on bot, website and schedulers; keep all confirmation/delivery work alive after disconnects with per-request background context. Publish and real payment check pending.
 
 - [x] Extend existing five-second sold-out supplier buy watches to all nine configured supplier adapters; preserve paused spending authorization, descending quantities, atomic claims and uncertain-outcome review. Share fresh catalogue reads within each tick, exclude manual/input-required products, enforce provider minimums and single-purchase mode without changing customer checkout. 97 focused/SQL/regression tests pass; preview build OK. No real purchases, saved-order changes or deployment.

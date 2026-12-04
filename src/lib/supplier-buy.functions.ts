@@ -35,7 +35,7 @@ export const listBuyOrders = createServerFn({ method: 'GET' }).middleware([requi
 });
 
 export const createBuyOrder = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ productId: z.string().uuid(), choices: z.array(z.number()).refine(validBuyChoices, 'Enter three decreasing quantities between 1 and 1000') }).parse(d))
+  .inputValidator((d: unknown) => z.object({ productId: z.string().uuid(), choices: z.array(z.number()).refine(validBuyChoices, 'Enter one to three decreasing quantities between 1 and 1000') }).parse(d))
   .handler(async ({ context, data }) => {
     await assertSupplierAdmin(context);
     const sb = context.supabase as any;

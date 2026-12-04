@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { buyBatchQuantity, buyItemsText, buyOutcome, supportsBuyWatch, chooseBuyQuantity, validBuyChoices, readAllBuyProducts } from '../../src/lib/supplier-buy-rules';
+import { buyBatchQuantity, buyItemsText, buyOutcome, supportsBuyWatch, chooseBuyQuantity, validBuyChoices, buyChoicesFromInputs, readAllBuyProducts } from '../../src/lib/supplier-buy-rules';
 import { buyApi, BuyRejected } from '../../src/lib/suppliers/buy-api.server';
 
 describe('supplier buy quantities',()=>{
@@ -23,7 +23,10 @@ describe('three admin quantity choices',()=>{
   it('38 stock switches to the last 35',()=>expect(chooseBuyQuantity(38,[50,40,35])).toEqual({quantity:35,checked:[50,40,35]}));
   it('34 stock never buys below 35',()=>expect(chooseBuyQuantity(34,[50,40,35])).toEqual({quantity:0,checked:[50,40,35]}));
   it('confirmed rejection moves only downward',()=>{expect(chooseBuyQuantity(60,[50,40,35],[50]).quantity).toBe(40);expect(chooseBuyQuantity(60,[50,40,35],[40]).quantity).toBe(35);expect(chooseBuyQuantity(60,[50,40,35],[35]).quantity).toBe(0);});
-  it('requires three decreasing integer choices',()=>{expect(validBuyChoices([50,40,35])).toBe(true);for(const c of [[50,50,35],[50,35,40],[50,40],[50,40,0],[1001,40,35],[50,40,3.5]])expect(validBuyChoices(c)).toBe(false);});
+  it('accepts one to three decreasing integer choices',()=>{for(const c of [[1],[2,1],[50,40,35]])expect(validBuyChoices(c)).toBe(true);for(const c of [[],[50,50,35],[50,35,40],[50,40,0],[1001,40,35],[50,40,3.5],[4,3,2,1]])expect(validBuyChoices(c)).toBe(false);});
+  it('allows a single 1-piece order with both optional fields empty',()=>{const choices=buyChoicesFromInputs(['1','','']);expect(choices).toEqual([1]);expect(validBuyChoices(choices)).toBe(true);expect(chooseBuyQuantity(0,choices)).toEqual({quantity:0,checked:[1]});expect(chooseBuyQuantity(1,choices)).toEqual({quantity:1,checked:[1]});expect(chooseBuyQuantity(10,choices,[1]).quantity).toBe(0);});
+  it('allows two choices with only the final field empty',()=>{expect(buyChoicesFromInputs(['2','1',''])).toEqual([2,1]);expect(validBuyChoices(buyChoicesFromInputs(['2','1','']))).toBe(true);});
+  it('never removes missing required or middle quantities',()=>{expect(validBuyChoices(buyChoicesFromInputs(['','','']))).toBe(false);expect(validBuyChoices(buyChoicesFromInputs(['','1','']))).toBe(false);expect(validBuyChoices(buyChoicesFromInputs(['3','','1']))).toBe(false);});
   it('includes sold-out products beyond the first 1000',async()=>{
     const rows=Array.from({length:1201},(_,i)=>({id:String(i),name:i===1200?'Lovable Pro Lite':'Product',stock:0,supplier_id:'digitalcore'}));
     const filters:any[]=[];const pages:any[]=[];

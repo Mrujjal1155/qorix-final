@@ -10,9 +10,29 @@ beforeAll(async()=>{
  CREATE TABLE public.suppliers(id uuid PRIMARY KEY,is_enabled boolean); CREATE TABLE public.supplier_products(id uuid PRIMARY KEY);
  CREATE FUNCTION public.set_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN NEW.updated_at=now();RETURN NEW;END$$;
  INSERT INTO auth.users VALUES('${admin}'); INSERT INTO suppliers VALUES('${supplier}',true);INSERT INTO supplier_products VALUES('${product}');`);
- for(const name of ['20261116114120_f121e3a2-7622-4113-9ab9-d6fef73ed41f.sql','20261116114422_751c4ee3-242f-4215-86b1-e58ab46cdfa5.sql','20261116114528_2d60c1b8-b088-4ab1-ae97-c85af0656e15.sql','20261116115307_8fdc592f-7908-4740-b8a4-368156329005.sql']) await db.exec(await readFile(new URL(`../../supabase/migrations/${name}`,import.meta.url),'utf8'));
+ for(const name of ['20261116114120_f121e3a2-7622-4113-9ab9-d6fef73ed41f.sql','20261116114422_751c4ee3-242f-4215-86b1-e58ab46cdfa5.sql','20261116114528_2d60c1b8-b088-4ab1-ae97-c85af0656e15.sql','20261116115307_8fdc592f-7908-4740-b8a4-368156329005.sql','20261204174042_98bb33d5-fc0d-41e9-8902-9a82be19c631.sql']) await db.exec(await readFile(new URL(`../../supabase/migrations/${name}`,import.meta.url),'utf8'));
 },30000);
 afterAll(()=>db.close());
+test('one-piece watch saves paused, activates and completes exactly once',async()=>{
+ const id=await order('one-piece',1);
+ await db.query("UPDATE supplier_buy_orders SET quantity_choices=ARRAY[1],status='paused' WHERE id=$1",[id]);
+ expect(await claim(id,1)).toBeNull();
+ await db.query("UPDATE supplier_buy_orders SET status='watching' WHERE id=$1",[id]);
+ await db.query('SELECT record_supplier_buy_check($1,0,ARRAY[1])',[id]);
+ const batch=await claim(id,1);expect(typeof batch).toBe('string');
+ await finish(batch,'completed',['one account']);await finish(batch,'completed',['one account']);
+ expect((await db.query('SELECT acquired,status,quantity_choices FROM supplier_buy_orders WHERE id=$1',[id])).rows[0]).toEqual({acquired:1,status:'completed',quantity_choices:[1]});
+ expect(await claim(id,1)).toBeNull();
+});
+test('two optional-choice watch falls to 1 then pauses on final rejection',async()=>{
+ const id=await order('two-choices',2);await db.query('UPDATE supplier_buy_orders SET quantity_choices=ARRAY[2,1] WHERE id=$1',[id]);
+ for(const qty of [2,1]){const batch=await claim(id,qty);expect(typeof batch).toBe('string');await db.query("SELECT finish_supplier_buy_batch($1,'rejected','[]',NULL,'OUT_OF_STOCK')",[batch]);}
+ expect((await db.query('SELECT status FROM supplier_buy_orders WHERE id=$1',[id])).rows[0]?.['status']).toBe('paused');expect(await claim(id,1)).toBeNull();
+});
+test('database rejects empty, non-descending and mismatched choices',async()=>{
+ const id=await order('invalid-choices',2);
+ for(const choices of [[],[2,2],[1],[2,0],[2,null],[2,1,1],[2,1,0,0]])await expect(db.query('UPDATE supplier_buy_orders SET quantity_choices=$2::integer[] WHERE id=$1',[id,choices])).rejects.toThrow('Invalid quantity choices');
+});
 async function order(external:string,target=50) {
  return (await db.query<{id:string}>(`INSERT INTO supplier_buy_orders(admin_id,supplier_id,supplier_product_id,external_id,product_name,target,status) VALUES($1,$2,$3,$4,'Test',$5,'watching') RETURNING id`,[admin,supplier,product,external,target])).rows[0]?.id;
 }

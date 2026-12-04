@@ -1,0 +1,15 @@
+CREATE OR REPLACE FUNCTION public.validate_supplier_buy_choices() RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$
+DECLARE i integer; n integer;
+BEGIN
+ IF NEW.quantity_choices IS NOT NULL THEN
+  n:=cardinality(NEW.quantity_choices);
+  IF n<1 OR n>3 OR array_ndims(NEW.quantity_choices) IS DISTINCT FROM 1 OR array_lower(NEW.quantity_choices,1) IS DISTINCT FROM 1 OR NEW.quantity_choices[1] IS DISTINCT FROM NEW.target THEN RAISE EXCEPTION 'Invalid quantity choices'; END IF;
+  FOR i IN 1..n LOOP
+   IF NEW.quantity_choices[i] IS NULL OR NEW.quantity_choices[i]<1 OR NEW.quantity_choices[i]>1000 OR (i>1 AND NEW.quantity_choices[i]>=NEW.quantity_choices[i-1]) THEN RAISE EXCEPTION 'Invalid quantity choices'; END IF;
+  END LOOP;
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE OR REPLACE FUNCTION public.finish_supplier_buy_batch(p_batch uuid,p_status text,p_items jsonb,p_supplier_order text,p_message text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$ DECLARE b public.supplier_buy_batches; o public.supplier_buy_orders; n integer; BEGIN SELECT * INTO b FROM public.supplier_buy_batches WHERE id=p_batch; IF b.id IS NULL THEN RAISE EXCEPTION 'Batch unavailable'; END IF; SELECT * INTO o FROM public.supplier_buy_orders WHERE id=b.buy_order_id FOR UPDATE; SELECT * INTO b FROM public.supplier_buy_batches WHERE id=p_batch FOR UPDATE; IF b.status<>'submitted' THEN RETURN; END IF; IF p_status NOT IN ('completed','rejected','unknown') OR jsonb_typeof(p_items)<>'array' THEN RAISE EXCEPTION 'Invalid outcome'; END IF; n:=jsonb_array_length(p_items); IF n>b.quantity OR o.acquired+n>o.target THEN RAISE EXCEPTION 'Delivery count exceeds purchase'; END IF; IF p_status='rejected' AND n<>0 THEN RAISE EXCEPTION 'Rejected batch has delivery'; END IF; IF p_status='completed' AND n<>b.quantity THEN p_status:='unknown'; END IF; UPDATE public.supplier_buy_batches SET status=p_status,items=p_items,supplier_order_id=p_supplier_order,message=left(coalesce(p_message,''),300) WHERE id=p_batch; UPDATE public.supplier_buy_orders SET acquired=acquired+n,status=CASE WHEN o.status='cancelled' THEN 'cancelled' WHEN p_status='unknown' THEN 'review' WHEN p_status='completed' AND o.quantity_choices IS NOT NULL THEN 'completed' WHEN acquired+n=target THEN 'completed' WHEN o.status='paused' THEN 'paused' WHEN p_status='rejected' AND o.quantity_choices IS NOT NULL AND p_message='OUT_OF_STOCK' AND b.quantity>o.quantity_choices[cardinality(o.quantity_choices)] THEN 'watching' WHEN p_status='rejected' THEN 'paused' ELSE 'watching' END,message=left(coalesce(p_message,''),300) WHERE id=o.id; END $$;
+REVOKE ALL ON FUNCTION public.finish_supplier_buy_batch(uuid,text,jsonb,text,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.finish_supplier_buy_batch(uuid,text,jsonb,text,text) TO service_role;

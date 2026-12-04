@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog';
 import { toast } from 'sonner';
 import { changeBuyOrder, createBuyOrder, listBuyOrders, listBuyProducts, readBuyDelivery } from '@/lib/supplier-buy.functions';
-import { validBuyChoices } from '@/lib/supplier-buy-rules';
+import { validBuyChoices, buyChoicesFromInputs } from '@/lib/supplier-buy-rules';
 
 const buyQuery = queryOptions({queryKey:['supplier-buy-orders'],queryFn:()=>listBuyOrders(),refetchInterval:5000});
 export const Route = createFileRoute('/admin/supplier-buy-orders')({
@@ -33,7 +33,7 @@ function BuyOrdersPage() {
   const {data}=useSuspenseQuery(buyQuery);
   const qc=useQueryClient();
   const create=useServerFn(createBuyOrder),change=useServerFn(changeBuyOrder),read=useServerFn(readBuyDelivery);
-  const [open,setOpen]=useState(false),[supplier,setSupplier]=useState(''),[product,setProduct]=useState(''),[targets,setTargets]=useState(['50','40','35']),[search,setSearch]=useState('');
+  const [open,setOpen]=useState(false),[supplier,setSupplier]=useState(''),[product,setProduct]=useState(''),[targets,setTargets]=useState(['1','','']),[search,setSearch]=useState('');
   const [busy,setBusy]=useState(false),[activate,setActivate]=useState<any>(null),[delivery,setDelivery]=useState<any>(null);
   const readProducts=useServerFn(listBuyProducts);
   const productQuery=useQuery({queryKey:['supplier-buy-products',supplier],queryFn:()=>readProducts({data:{supplierId:supplier}}),enabled:open&&Boolean(supplier),staleTime:0});
@@ -46,7 +46,7 @@ function BuyOrdersPage() {
   }
   async function save() {
     setBusy(true);
-    try{await create({data:{productId:product,choices:targets.map(Number)}});setOpen(false);await refresh();toast.success('Buy order saved — paused');}
+    try{await create({data:{productId:product,choices:buyChoicesFromInputs(targets)}});setOpen(false);await refresh();toast.success('Buy order saved — paused');}
     catch(e){toast.error(e instanceof Error?e.message:'Could not save');}finally{setBusy(false);}
   }
   async function allTxt(id:string) {
@@ -61,10 +61,10 @@ function BuyOrdersPage() {
       <Input aria-label="Search supplier products" placeholder="Search products" value={search} onChange={e=>setSearch(e.target.value)}/>
       <div><Label>Product</Label><Select value={product} onValueChange={setProduct}><SelectTrigger className="h-auto min-h-10 whitespace-normal"><SelectValue placeholder="Select product"/></SelectTrigger><SelectContent>{products.map((p:any)=><SelectItem key={p.id} value={p.id}>{p.name} · Stock {p.stock}</SelectItem>)}</SelectContent></Select></div>
       {supplier&&<p role="status" className="text-sm text-muted-foreground">{productQuery.isPending?'Loading sold-out products…':productQuery.error?'Products unavailable — try again':`${products.length} sold-out products`}</p>}
-      <div className="grid grid-cols-3 gap-3">{['First choice','Second choice','Last choice'].map((label,i)=><div key={label}><Label htmlFor={`buy-quantity-${i}`}>{label}</Label><Input id={`buy-quantity-${i}`} type="number" min={1} max={1000} step={1} value={targets[i]} onChange={e=>setTargets(prev=>prev.map((v,j)=>i===j?e.target.value:v))}/></div>)}</div>
-      <Button className="w-full" disabled={busy||!products.some((p:any)=>p.id===product)||!validBuyChoices(targets.map(Number))} onClick={save}>Save paused buy order</Button>
+      <div className="grid grid-cols-3 gap-3">{['First choice','Second choice','Last choice'].map((label,i)=><div key={label}><Label htmlFor={`buy-quantity-${i}`}>{label}{i>0&&<span className="block text-xs text-muted-foreground">Optional</span>}</Label><Input id={`buy-quantity-${i}`} type="number" min={1} max={1000} step={1} value={targets[i]} onChange={e=>setTargets(prev=>prev.map((v,j)=>i===j?e.target.value:v))}/></div>)}</div>
+      <Button className="w-full" disabled={busy||!products.some((p:any)=>p.id===product)||!validBuyChoices(buyChoicesFromInputs(targets))} onClick={save}>Save paused buy order</Button>
     </div></DialogContent></Dialog>
-    <AlertDialog open={Boolean(activate)} onOpenChange={v=>{if(!v)setActivate(null);}}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Authorize supplier-wallet spending?</AlertDialogTitle><AlertDialogDescription>{activate?.quantity_choices?`Buy once using quantity priority ${activate.quantity_choices.join(' → ')} for ${activate.product_name}. Stop after one successful purchase; never buy below ${activate.quantity_choices[2]}.`:`Buy up to ${activate?.target-activate?.acquired} more accounts for ${activate?.product_name} in available rounded batches.`} No price ceiling applies. Payment uses the supplier API wallet. Cancellation cannot undo purchases already submitted.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Back</AlertDialogCancel><AlertDialogAction disabled={busy} onClick={()=>activate&&act(activate.id,'resume')}>Authorize &amp; activate</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
+    <AlertDialog open={Boolean(activate)} onOpenChange={v=>{if(!v)setActivate(null);}}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Authorize supplier-wallet spending?</AlertDialogTitle><AlertDialogDescription>{activate?.quantity_choices?`Buy once using quantity priority ${activate.quantity_choices.join(' → ')} for ${activate.product_name}. Stop after one successful purchase; never buy below ${activate.quantity_choices.at(-1)}.`:`Buy up to ${activate?.target-activate?.acquired} more accounts for ${activate?.product_name} in available rounded batches.`} No price ceiling applies. Payment uses the supplier API wallet. Cancellation cannot undo purchases already submitted.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Back</AlertDialogCancel><AlertDialogAction disabled={busy} onClick={()=>activate&&act(activate.id,'resume')}>Authorize &amp; activate</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
     <Dialog open={Boolean(delivery)} onOpenChange={v=>{if(!v)setDelivery(null);}}><DialogContent className="max-h-[85dvh] overflow-y-auto"><DialogHeader><DialogTitle>Attempt history</DialogTitle></DialogHeader>{delivery&&<DeliveryHistory order={delivery}/>}</DialogContent></Dialog>
   </AdminShell>;
 }

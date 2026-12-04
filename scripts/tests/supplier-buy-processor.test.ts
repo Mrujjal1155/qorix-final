@@ -43,3 +43,15 @@ test('balance rejection never shifts to a smaller purchase',async()=>{
   const f=fixture(),calls:number[]=[];const request:any=async(_s:any,path:string,body:any)=>{if(path.startsWith('product'))return {id:'p',stock:50};calls.push(body.count);throw new BuyRejected('INSUFFICIENT_BALANCE');};
   await processBuyOrders(f.db,request);expect(calls).toEqual([50]);expect(f.order.status).toBe('paused');
 });
+test('single 1-piece watch waits at zero stock and purchases once after stock arrives',async()=>{
+ const f=fixture();f.order.target=1;f.order.quantity_choices=[1];let stock=0;const calls:number[]=[];
+ const request:any=async(_s:any,path:string,body:any)=>{if(path.startsWith('product'))return {id:'p',stock,min_qty:1};calls.push(body.count);return {items:['one account']};};
+ expect(await processBuyOrders(f.db,request)).toEqual({checks:1,purchases:0});expect(calls).toEqual([]);
+ stock=1;await processBuyOrders(f.db,request);await processBuyOrders(f.db,request);
+ expect(calls).toEqual([1]);expect(f.order.acquired).toBe(1);expect(f.order.status).toBe('completed');
+});
+test('single 1-piece watch respects supplier minimum 50 without buying',async()=>{
+ const f=fixture();f.order.target=1;f.order.quantity_choices=[1];let purchases=0;
+ const request:any=async(_s:any,path:string)=>{if(path.startsWith('product'))return {id:'p',stock:50,min_qty:50};purchases++;};
+ await processBuyOrders(f.db,request);expect(purchases).toBe(0);expect(f.order.status).toBe('watching');
+});
