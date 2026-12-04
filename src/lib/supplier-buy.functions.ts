@@ -5,10 +5,22 @@ import { assertSupplierAdmin } from '@/lib/suppliers/admin-support';
 import { buyItemsText, supportsBuyWatch, validBuyChoices, readAllBuyProducts, buyWatchProductEligible } from './supplier-buy-rules';
 
 export const listBuyProducts = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ supplierId: z.string().uuid() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ supplierId: z.string().uuid(), available: z.boolean().optional() }).parse(d))
   .handler(async ({ context, data }) => {
     await assertSupplierAdmin(context);
-    return readAllBuyProducts(context.supabase, data.supplierId);
+    const rows = await readAllBuyProducts(context.supabase, data.supplierId, data.available === true);
+    return rows.map((p: any) => ({ id: p.id, name: p.name, stock: p.stock, min_qty: p.min_qty, cost_price: p.cost_price, currency: p.currency }));
+  });
+
+/** Buys an in-stock supplier product once, right now, from the supplier API wallet. */
+export const buyAvailableProduct = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ productId: z.string().uuid(), quantity: z.number().int().min(1).max(1000) }).parse(d))
+  .handler(async ({ context, data }) => {
+    await assertSupplierAdmin(context);
+    const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+    const { buyAvailableNow } = await import('@/lib/suppliers/buy-now.server');
+    const { keepAlive } = await import('@/lib/bg.server');
+    return keepAlive(buyAvailableNow(supabaseAdmin as any, { adminId: context.userId, productId: data.productId, quantity: data.quantity }));
   });
 
 export const listBuyOrders = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {

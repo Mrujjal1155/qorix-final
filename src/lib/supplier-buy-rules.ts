@@ -15,11 +15,20 @@ export function chooseBuyQuantity(stock: number, choices: number[], rejected: nu
   return { quantity: 0, checked };
 }
 
-export async function readAllBuyProducts(db: any, supplierId: string) {
+/** Why an immediate purchase of `quantity` cannot be sent, or '' when it can. */
+export function instantBuyProblem(stock: number, minQty: number, quantity: number): string {
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000) return 'Enter a quantity between 1 and 1000';
+  if (!Number.isSafeInteger(stock) || stock < 0 || !Number.isSafeInteger(minQty) || minQty < 1) return 'Live stock could not be read';
+  if (stock < quantity) return stock ? `Only ${stock} in stock right now` : 'Sold out right now';
+  if (quantity < minQty) return `Minimum order is ${minQty}`;
+  return '';
+}
+
+export async function readAllBuyProducts(db: any, supplierId: string, available = false) {
   const rows: any[] = [];
   for (let start = 0; ; start += 500) {
-    const { data, error } = await db.from('supplier_products').select('id,supplier_id,external_id,name,stock,min_qty,raw')
-      .eq('supplier_id', supplierId).eq('stock', 0).order('name').order('id').range(start, start + 499);
+    const base = db.from('supplier_products').select('id,supplier_id,external_id,name,stock,min_qty,cost_price,currency,raw').eq('supplier_id', supplierId);
+    const { data, error } = await (available ? base.gt('stock', 0) : base.eq('stock', 0)).order('name').order('id').range(start, start + 499);
     if (error) throw new Error('Products unavailable');
     rows.push(...(data ?? []).filter((p: any) => buyWatchProductEligible(p.raw)));
     if (!data || data.length < 500) return rows;

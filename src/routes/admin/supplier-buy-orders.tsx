@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Download, Plus, RefreshCw } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { SupplierBuyOrderList } from '@/components/SupplierBuyOrderList';
+import { SupplierBuyNowDialog } from '@/components/SupplierBuyNowDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -51,7 +52,7 @@ function BuyOrdersPage() {
   async function allTxt(id:string) {
     try{const result=await read({data:{id}});download(result.text,`supplier-buy-${id}.txt`);}catch{toast.error('Download unavailable');}
   }
-  return <AdminShell title="Supplier Buy Orders" actions={<><Button variant="outline" size="icon" title="Refresh" aria-label="Refresh buy orders" onClick={()=>refresh()}><RefreshCw className="size-4"/></Button><Button onClick={()=>setOpen(true)}><Plus className="size-4"/>New buy order</Button></>}>
+  return <AdminShell title="Supplier Buy Orders" actions={<><Button variant="outline" size="icon" title="Refresh" aria-label="Refresh buy orders" onClick={()=>refresh()}><RefreshCw className="size-4"/></Button><Button onClick={()=>setOpen(true)}><Plus className="size-4"/>New buy order</Button><SupplierBuyNowDialog suppliers={data.suppliers} onDone={refresh}/></>}>
     <div role="status" className="mb-6 border-l-4 border-primary bg-muted px-4 py-3 text-sm"><strong>Stock check every 5 seconds</strong><p className="mt-1 text-muted-foreground">Active orders check supplier stock every 5 seconds. A purchase is sent immediately only when stock covers one of your quantities. Runs on the live site after it is updated.</p></div>
     <div className="mb-6 grid grid-cols-2 gap-4 border-b pb-5 sm:grid-cols-4">{[['Watching',data.orders.filter((o:any)=>o.status==='watching').length],['Acquired',data.orders.reduce((n:number,o:any)=>n+o.acquired,0)],['Review',data.orders.filter((o:any)=>['review','purchasing'].includes(o.status)).length],['Completed',data.orders.filter((o:any)=>o.status==='completed').length]].map(([label,value])=><div key={label}><div className="text-sm text-muted-foreground">{label}</div><div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div></div>)}</div>
     <SupplierBuyOrderList orders={data.orders} suppliers={data.suppliers} busy={busy} monitorReady={data.monitorReady} onActivate={setActivate} onAction={act} onHistory={setDelivery} onDownload={allTxt}/>
