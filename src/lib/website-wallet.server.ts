@@ -1,4 +1,5 @@
 import { supabaseAdmin as db } from "@/integrations/supabase/client.server";
+import { savedCustomerInputs } from "@/lib/suppliers/customer-inputs";
 
 /** Persist the charged order first; only one request can own an external purchase attempt. */
 export async function deliverWebsiteWalletOrder(orderId: string) {
@@ -16,8 +17,19 @@ export async function deliverWebsiteWalletOrder(orderId: string) {
     const { supplierOrder } = await import("@/lib/suppliers/api.server");
     const { data: supplier } = await db.from("suppliers").select("*").eq("id", product.supplier_id).eq("is_enabled", true).maybeSingle();
     if (!supplier) throw new Error("Product unavailable");
-    const result = await supplierOrder(supplier as any, product.supplier_external_id, order.quantity, `website-wallet-${orderId}`);
+    const { supplierCustomerInputs } = await import("@/lib/suppliers/fulfil.server");
+    const customerInputs = savedCustomerInputs(order.meta)
+      ? await supplierCustomerInputs(String(product.supplier_id), String(product.supplier_external_id), order.meta) : null;
+    const result = customerInputs
+      ? await supplierOrder(supplier as any, product.supplier_external_id, order.quantity, `website-wallet-${orderId}`, { customerInputs })
+      : await supplierOrder(supplier as any, product.supplier_external_id, order.quantity, `website-wallet-${orderId}`);
     if (result.code) await (db as any).rpc("set_order_supplier_ref", { p_order: orderId, p_ref: String(result.code) }).then(() => {}, () => {});
+    if (!result.items.length && result.pending && result.code) {
+      // Paid and queued at the supplier: the scheduled check delivers or refunds it.
+      const { markSupplierPending } = await import("@/lib/suppliers/pending.server");
+      await markSupplierPending(orderId, String(supplier.id), String(result.code));
+      return;
+    }
     if (result.items.length !== order.quantity) {
       await db.from("orders").update({ meta: { ...((order.meta as any) ?? {}), wallet_supplier_attempt: true, wallet_delivery_review: true, wallet_partial_items: result.items } }).eq("id", orderId);
       return;

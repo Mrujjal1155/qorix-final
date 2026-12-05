@@ -8,6 +8,7 @@ import {
   interruptedBotSupplierOrder,
   type BotSupplierRetryPlan,
 } from "@/lib/suppliers/bot-attempt";
+import { savedCustomerInputs, supplierInputFields } from "@/lib/suppliers/customer-inputs";
 
 const db = supabaseAdmin as any;
 
@@ -67,6 +68,24 @@ export async function supplierPreflight(supplier: any, needed: number): Promise<
   }
 }
 
+/**
+ * Buyer answers the supplier itself asks for with this product. Keys the
+ * supplier does not declare are never sent (it would refuse the whole order).
+ */
+export async function supplierCustomerInputs(
+  supplierId: string, externalId: string, meta: unknown,
+): Promise<Record<string, string> | null> {
+  const saved = savedCustomerInputs(meta);
+  if (!saved) return null;
+  const { data } = await db.from("supplier_products").select("raw").eq("supplier_id", supplierId).eq("external_id", externalId).maybeSingle();
+  const out: Record<string, string> = {};
+  for (const field of supplierInputFields(data?.raw)) {
+    const value = saved[field.key];
+    if (value) out[field.key] = value;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 export type RetryResult = { ok: boolean; reason?: string | undefined; items?: string[] | undefined };
 
 /**
@@ -79,7 +98,7 @@ export async function supplierOrderWithRetry(
   externalId: string,
   qty: number,
   ref: string,
-  opts?: { customerEmail?: string | null },
+  opts?: { customerEmail?: string | null; customerInputs?: Record<string, string> | null },
 ) {
   const { supplierOrder } = await import("@/lib/suppliers/api.server");
   const { isInsightStore } = await import("@/lib/suppliers/insight.server");
@@ -87,7 +106,8 @@ export async function supplierOrderWithRetry(
   if (isInsightStore(sup)) return supplierOrder(sup, externalId, qty, ref, opts as any);
   try {
     const res = await supplierOrder(sup, externalId, qty, ref, opts as any);
-    if (res.items.length) return res;
+    // Paid and queued on the supplier side: the caller waits for delivery, never buys again.
+    if (res.items.length || res.pending) return res;
     throw new Error(`Supplier accepted the order but returned no items${res.code ? ` (ref ${res.code})` : ""}`);
   } catch (e) {
     if ((e as { deliveryOutcome?: string })?.deliveryOutcome !== "rejected") throw e;
@@ -111,10 +131,68 @@ export async function recordSupplierError(orderId: string, reason: string | null
 }
 
 
+/** Tell the buyer (bot chat, website channels or reseller webhook) about a saved supplier delivery. */
+export async function announceSupplierDelivery(order: any, items: string[], content: string) {
+  // Bot orders are announced by the bot flow; website orders are announced here.
+  if ((order as any).source === "website") {
+    const { announceOrderSale } = await import("@/lib/bot/engine.server");
+    await announceOrderSale(String(order.id));
+    const { sendWebsiteOrderDelivery } = await import("@/lib/website-order-delivery.server");
+    await sendWebsiteOrderDelivery(String(order.id)).catch(() => false);
+  }
+
+  // The purchase is already paid for and stored — a Telegram hiccup must not
+  // report the delivery as failed.
+  if (order.telegram_id && order.source !== "website") {
+    try {
+      const { sendMessage } = await import("@/lib/telegram.server");
+      const { deliverItemsToChat } = await import("@/lib/bot/deliver-items.server");
+      await sendMessage(
+        order.telegram_id,
+        `✅ <b>Order #${order.order_no}</b> delivered!\n${order.quantity}× ${esc(order.product_name)}\n` +
+          `Sending <b>${items.length}</b> item(s) below 👇`,
+      );
+      await deliverItemsToChat(order.telegram_id, order.product_name, items, {
+        orderNo: order.order_no,
+        orderId: order.id,
+      });
+    } catch (sendErr) {
+      console.error("Delivery saved but Telegram send failed:", sendErr);
+    }
+  }
+
+  // Reseller API order: tell the reseller in Telegram and push to their webhook
+  // so their own bot/site can deliver to their customer.
+  if ((order as any).reseller_id) {
+    const rid = String((order as any).reseller_id);
+    try {
+      const { data: r } = await db.from("resellers").select("telegram_id").eq("id", rid).maybeSingle();
+      if (r?.telegram_id) {
+        const { sendMessage } = await import("@/lib/telegram.server");
+        await sendMessage(
+          r.telegram_id,
+          `✅ <b>API order #${order.order_no}</b> completed\n${order.quantity}× ${esc(order.product_name)}` +
+            `${order.external_ref ? `\nRef: <code>${esc(order.external_ref)}</code>` : ""}\n` +
+            `Items are now available via GET /orders/${order.id}.`,
+        );
+      }
+    } catch (e) {
+      console.error("Reseller Telegram notice failed:", e);
+    }
+    const { pushResellerOrderEvent } = await import("@/lib/reseller/webhook.server");
+    await pushResellerOrderEvent(rid, { ...order, status: "completed", delivered_content: content });
+  }
+}
+
 /** Re-run the supplier API purchase for a pending order and deliver on success. */
 export async function retrySupplierDelivery(orderId: string): Promise<RetryResult> {
   const { data: order } = await db.from("orders").select("*").eq("id", orderId).maybeSingle();
   if (!order) return { ok: false, reason: "Order not found" };
+  // Already paid and queued at the supplier: only read it back, never buy again.
+  if (order.meta?.supplier_pending) {
+    const { checkPendingSupplierOrder } = await import("@/lib/suppliers/pending.server");
+    return checkPendingSupplierOrder(orderId);
+  }
   if (order.source === "website" && order.payment_method !== "wallet" &&
     (order.meta?.website_supplier_attempt || (!order.meta?.supplier_error && !order.meta?.insight_reference))) {
     const { fulfillWebsiteOrder } = await import("@/lib/website-fulfillment.server");
@@ -219,8 +297,13 @@ export async function retrySupplierDelivery(orderId: string): Promise<RetryResul
       String(product.supplier_external_id),
       Number(order.quantity ?? 1),
       reference as string,
-      { customerEmail: (order as any).customer_email ?? null },
+      { customerEmail: (order as any).customer_email ?? null, customerInputs: await supplierCustomerInputs(String(product.supplier_id), String(product.supplier_external_id), order.meta) },
     );
+    if (!res.items.length && (res as { pending?: boolean }).pending && res.code) {
+      const { markSupplierPending } = await import("@/lib/suppliers/pending.server");
+      await markSupplierPending(String(order.id), String(sup.id), String(res.code));
+      return { ok: false, reason: "The supplier accepted this order and will deliver it later. It is sent to the buyer automatically — no new purchase is needed." };
+    }
 
     const content = res.items.join("\n---\n");
     const meta = { ...((order.meta as any) ?? {}) };
@@ -244,55 +327,7 @@ export async function retrySupplierDelivery(orderId: string): Promise<RetryResul
       const { data: current } = await db.from("orders").select("status").eq("id", order.id).maybeSingle();
       return current?.status === "completed" ? { ok: true, reason: "Order was already completed" } : { ok: false, reason: "Order changed during recovery; no delivery sent" };
     }
-    // Bot orders are announced by the bot flow; website orders are announced here.
-    if ((order as any).source === "website") {
-      const { announceOrderSale } = await import("@/lib/bot/engine.server");
-      await announceOrderSale(String(order.id));
-      const { sendWebsiteOrderDelivery } = await import("@/lib/website-order-delivery.server");
-      await sendWebsiteOrderDelivery(String(order.id)).catch(() => false);
-    }
-
-    // The purchase is already paid for and stored — a Telegram hiccup must not
-    // report the delivery as failed.
-    if (order.telegram_id && order.source !== "website") {
-      try {
-        const { sendMessage } = await import("@/lib/telegram.server");
-        const { deliverItemsToChat } = await import("@/lib/bot/deliver-items.server");
-        await sendMessage(
-          order.telegram_id,
-          `✅ <b>Order #${order.order_no}</b> delivered!\n${order.quantity}× ${esc(order.product_name)}\n` +
-            `Sending <b>${res.items.length}</b> item(s) below 👇`,
-        );
-        await deliverItemsToChat(order.telegram_id, order.product_name, res.items, {
-          orderNo: order.order_no,
-          orderId: order.id,
-        });
-      } catch (sendErr) {
-        console.error("Delivery saved but Telegram send failed:", sendErr);
-      }
-    }
-
-    // Reseller API order: tell the reseller in Telegram and push to their webhook
-    // so their own bot/site can deliver to their customer.
-    if ((order as any).reseller_id) {
-      const rid = String((order as any).reseller_id);
-      try {
-        const { data: r } = await db.from("resellers").select("telegram_id").eq("id", rid).maybeSingle();
-        if (r?.telegram_id) {
-          const { sendMessage } = await import("@/lib/telegram.server");
-          await sendMessage(
-            r.telegram_id,
-            `✅ <b>API order #${order.order_no}</b> completed\n${order.quantity}× ${esc(order.product_name)}` +
-              `${order.external_ref ? `\nRef: <code>${esc(order.external_ref)}</code>` : ""}\n` +
-              `Items are now available via GET /orders/${order.id}.`,
-          );
-        }
-      } catch (e) {
-        console.error("Reseller Telegram notice failed:", e);
-      }
-      const { pushResellerOrderEvent } = await import("@/lib/reseller/webhook.server");
-      await pushResellerOrderEvent(rid, { ...order, status: "completed", delivered_content: content });
-    }
+    await announceSupplierDelivery(order, res.items, content);
 
     return { ok: true, items: res.items };
   } catch (e) {

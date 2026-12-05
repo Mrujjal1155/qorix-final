@@ -2059,6 +2059,7 @@ export type Database = {
           acquired: number
           admin_id: string
           created_at: string
+          customer_inputs: Json | null
           external_id: string
           id: string
           last_checked_at: string | null
@@ -2079,6 +2080,7 @@ export type Database = {
           acquired?: number
           admin_id: string
           created_at?: string
+          customer_inputs?: Json | null
           external_id: string
           id?: string
           last_checked_at?: string | null
@@ -2098,6 +2100,7 @@ export type Database = {
           acquired?: number
           admin_id?: string
           created_at?: string
+          customer_inputs?: Json | null
           external_id?: string
           id?: string
           last_checked_at?: string | null
@@ -3104,6 +3107,10 @@ export type Database = {
         Returns: undefined
       }
       manual_payment_reserved: { Args: { _txid: string }; Returns: boolean }
+      order_meta_merge: {
+        Args: { p_order: string; p_patch: Json }
+        Returns: undefined
+      }
       payment_order_is_paid: { Args: { _meta: Json }; Returns: boolean }
       payment_reservation_key: {
         Args: { _kind: string; _tx: string }
@@ -3363,6 +3370,15 @@ export type Database = {
         Args: { _charge_id: string; _deposit_id: string; _stars: number }
         Returns: Json
       }
+      settle_supplier_buy_batch: {
+        Args: {
+          p_batch: string
+          p_items: Json
+          p_message: string
+          p_status: string
+        }
+        Returns: boolean
+      }
       settle_verified_website_payment: {
         Args: {
           _amount: number
@@ -3407,6 +3423,10 @@ export type Database = {
       update_stock_notification_progress: {
         Args: { _channel_sent?: boolean; _dm_cursor?: number; _id: string }
         Returns: undefined
+      }
+      wait_supplier_buy_batch: {
+        Args: { p_batch: string; p_supplier_order: string }
+        Returns: boolean
       }
       website_bulk_unit: {
         Args: { _product_id: string; _qty: number }

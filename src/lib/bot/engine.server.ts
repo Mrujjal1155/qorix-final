@@ -558,6 +558,32 @@ async function askManualInput(chatId: number, state: any, productId: string, qty
   await say(chatId, escapeHtml(cfg.prompt.trim() || fallback) + qtyHint, [[{ text: "⬅️ Cancel", callback_data: `p:${productId}` }]]);
 }
 
+/** Buyer details a supplier-linked product needs with every order (empty = none). */
+async function buyerInputFields(productId: string) {
+  const { data } = await db.from("products").select("customer_input_fields,supplier_id,supplier_external_id,delivery_type").eq("id", productId).maybeSingle();
+  if (!data?.supplier_id || !data.supplier_external_id || data.delivery_type === "manual") return [];
+  const { normalizeInputFields } = await import("@/lib/reseller/customer-inputs");
+  const config = normalizeInputFields(data.customer_input_fields);
+  return config.valid ? config.fields : [];
+}
+
+/** Ask the buyer for one required detail; answers are collected one message at a time. */
+async function askBuyerInput(chatId: number, state: any, productId: string, qty: number, idx: number, values: Record<string, string>) {
+  const fields = await buyerInputFields(productId);
+  const field = fields[idx];
+  if (!field) return;
+  await setState(chatId, { ...(state ?? {}), awaiting: "buyer_input", product_id: productId, bi_qty: qty, bi_idx: idx, bi_values: values });
+  const hint = field.type === "email" ? "Send a valid email address." : field.type === "phone" ? "Send the phone number with country code."
+    : field.type === "username" ? "Send the username." : "Send it as one message.";
+  await say(
+    chatId,
+    `📝 <b>${escapeHtml(field.label)}</b>\n${hint}${field.required ? "" : "\n<i>Optional — send - to skip.</i>"}` +
+      (fields.length > 1 ? `\n\nStep ${idx + 1} of ${fields.length}` : "") +
+      `\n\n<i>This is needed to complete your order, so please check it carefully.</i>`,
+    [[{ text: "⬅️ Cancel", callback_data: `p:${productId}` }]],
+  );
+}
+
 /** Settings write that also busts the in-memory cache. Throws on failure. */
 async function upsertSetting(rows: any, opts: any = { onConflict: "key" }) {
   invalidateSettings();
@@ -4266,6 +4292,41 @@ async function handleMessage(msg: any) {
       if (view) await say(chatId, view.text, view.kb);
       return;
     }
+    case "buyer_input": {
+      const pid = String(state.product_id);
+      const fields = await buyerInputFields(pid);
+      const idx = Math.max(0, Number(state.bi_idx) || 0);
+      const field = fields[idx];
+      const values: Record<string, string> = { ...((state.bi_values as Record<string, string>) ?? {}) };
+      const qty = Math.max(1, Number(state.bi_qty) || 1);
+      if (!field) {
+        state.awaiting = null;
+        await setState(chatId, state);
+        return;
+      }
+      const skipped = !field.required && text.trim() === "-";
+      if (!skipped) {
+        const { cleanInputValue } = await import("@/lib/reseller/customer-inputs");
+        const clean = cleanInputValue(field.type, text);
+        if (!clean) {
+          await say(chatId, `❌ That does not look right for <b>${escapeHtml(field.label)}</b>. Please send it again.`, [[{ text: "⬅️ Cancel", callback_data: `p:${pid}` }]]);
+          return;
+        }
+        values[field.key] = clean;
+      }
+      if (idx + 1 < fields.length) {
+        await askBuyerInput(chatId, state, pid, qty, idx + 1, values);
+        return;
+      }
+      state.awaiting = null;
+      delete state.bi_qty;
+      delete state.bi_idx;
+      delete state.bi_values;
+      await setState(chatId, state);
+      const view = await startCheckout(chatId, [{ product_id: pid, qty }], undefined, websiteOwner, { [pid]: values });
+      if (view) await say(chatId, view.text, view.kb);
+      return;
+    }
     case "custom_qty": {
       const qty = parseInt(text.replace(/\D/g, ""), 10);
       state.awaiting = null;
@@ -6063,7 +6124,11 @@ async function admCreateProduct(chatId: number, d: ProdDraft) {
 /* --------------------------------------------- direct checkout (pay per order) */
 
 type Coupon = { code: string; percent: number; amount_off: number };
-type CoMeta = { items: CartLine[]; coupon?: Coupon | null; summary?: string; total?: number; inputs?: Record<string, string[]> };
+type CoMeta = {
+  items: CartLine[]; coupon?: Coupon | null; summary?: string; total?: number; inputs?: Record<string, string[]>;
+  /** Structured buyer details per product id, sent to the supplier with the order. */
+  customer_inputs?: Record<string, Record<string, string>>;
+};
 
 /** Admin-set custom unit prices for one bot user: product_id -> { price, min_qty }. Never throws. */
 async function userPricesFor(chatId: number | undefined, ids: string[]) {
@@ -6514,6 +6579,7 @@ async function fulfillCheckout(
   let text = `<b>O R D E R   C O N F I R M E D</b>\n──────────────\n💳 Paid: <b>${money(total)}</b>\n`;
   const serialQueue: { name: string; orderNo?: number; items: string[] }[] = [];
   let pending = 0;
+  let processing = 0;
   let etaText = "";
 
   for (const l of lines) {
@@ -6525,6 +6591,9 @@ async function fulfillCheckout(
     let supplierRef: string | null = null;
     let insightReference: string | null = null;
     const miLines = meta.inputs?.[p.id] ?? null;
+    const buyerInputs = meta.customer_inputs?.[p.id] ?? null;
+    // Paid and queued at the supplier (delivered later): not a failure, never bought again.
+    let supplierWaiting: { supplierId: string; code: string } | null = null;
     const miCfg = p.delivery_type === "manual" ? await manualInputFor(p.id) : null;
     if (p.delivery_type === "manual" && p.manual_stock_limited) {
       const { data: took } = await db.rpc("take_manual_stock", { _pid: p.id, _qty: l.qty });
@@ -6599,12 +6668,17 @@ async function fulfillCheckout(
               externalId,
               l.qty,
               insightReference ?? botRequestId ?? `qorix-${chatId}-${p.id}-${Date.now()}`,
+              buyerInputs
+                ? { customerInputs: await (await import("@/lib/suppliers/fulfil.server")).supplierCustomerInputs(String(p.supplier_id), externalId, { customer_inputs: buyerInputs }) }
+                : undefined,
             );
             supplierRef = res.code ? String(res.code) : null;
             if (res.items.length) {
               deliveredItems = res.items;
               delivered = deliveredItems.join("\n---\n");
               status = "completed";
+            } else if (res.pending && res.code) {
+              supplierWaiting = { supplierId: String(sup.id), code: String(res.code) };
             } else {
               autoFailReason = `Supplier accepted the order but returned no items${res.code ? ` (ref ${res.code})` : ""}`;
             }
@@ -6660,7 +6734,7 @@ async function fulfillCheckout(
       coupon_code: meta.coupon?.code ?? null,
       discount: prepaid ? Number(l.order.discount || 0) : Math.round(share * 100) / 100,
       ...(prepaid ? { meta: { ...claimRow?.meta, paid: true, awaiting_payment: false, paid_at: new Date().toISOString() } } : {}),
-      ...(insightReference || miLines?.length || p.delivery_type === "manual" || (status !== "completed" && autoFailReason)
+      ...(insightReference || miLines?.length || buyerInputs || p.delivery_type === "manual" || (status !== "completed" && autoFailReason)
         ? {
             meta: {
               ...((claimRow?.meta as any) ?? {}),
@@ -6668,6 +6742,7 @@ async function fulfillCheckout(
               ...(prepaid ? { paid: true, awaiting_payment: false, paid_at: new Date().toISOString() } : {}),
               ...(miLines?.length || p.delivery_type === "manual" ? { manual: true } : {}),
               ...(miLines?.length ? { manual_input: miLines } : {}),
+              ...(buyerInputs ? { customer_inputs: buyerInputs } : {}),
               ...(status !== "completed" && autoFailReason
                 ? { supplier_error: String(autoFailReason).slice(0, 500), supplier_error_at: new Date().toISOString() }
                 : {}),
@@ -6681,11 +6756,24 @@ async function fulfillCheckout(
     if (supplierRef && order?.id) await (db as any).rpc("set_order_supplier_ref", { p_order: order.id, p_ref: supplierRef }).then(() => {}, () => {});
 
 
-    text += `• #${order?.order_no} — ${l.qty}× ${p.name}${status === "completed" ? " ✅" : " ⏳ manual"}\n`;
+    let waitingSaved = false;
+    if (supplierWaiting && order?.id) {
+      try {
+        const { markSupplierPending } = await import("@/lib/suppliers/pending.server");
+        await markSupplierPending(String(order.id), supplierWaiting.supplierId, supplierWaiting.code);
+        waitingSaved = true;
+      } catch (markError) {
+        autoFailReason = markError instanceof Error ? markError.message : String(markError);
+      }
+    }
+
+    text += `• #${order?.order_no} — ${l.qty}× ${p.name}${status === "completed" ? " ✅" : waitingSaved ? " ⏳ processing" : " ⏳ manual"}\n`;
     if (deliveredItems.length) {
       serialQueue.push({ name: p.name, orderNo: order?.order_no, items: deliveredItems });
     }
-    if (status !== "completed") {
+    if (waitingSaved) {
+      processing++;
+    } else if (status !== "completed") {
       pending++;
       if (miCfg?.eta) etaText = miCfg.eta;
       await notifyAdmins(
@@ -6740,6 +6828,10 @@ async function fulfillCheckout(
       }
     });
   }
+  if (processing)
+    text +=
+      `\n⏳ <b>${processing} item(s) are being processed.</b>\n` +
+      `You will receive the result here automatically as soon as it is ready. You can check progress with /orders.\n`;
   if (pending)
     text +=
       `\n⏳ <b>${pending} item(s) need manual delivery.</b>\n` +
@@ -6756,9 +6848,21 @@ async function fulfillCheckout(
 }
 
 /** Start a checkout for a single product or the whole cart. */
-async function startCheckout(chatId: number, items: CartLine[], inputs?: Record<string, string[]>, websiteOwner: number | null = null) {
+async function startCheckout(
+  chatId: number, items: CartLine[], inputs?: Record<string, string[]>, websiteOwner: number | null = null,
+  customerInputs?: Record<string, Record<string, string>>,
+) {
   if (!items.length) return null;
-  const meta: CoMeta = { items, coupon: null, ...(inputs ? { inputs } : {}) };
+  // A product that needs buyer details is never checked out without them:
+  // collect them first, then this function runs again with the answers.
+  for (const item of items) {
+    if (customerInputs?.[item.product_id]) continue;
+    if (!(await buyerInputFields(item.product_id)).length) continue;
+    const buyer = await getUser(chatId);
+    await askBuyerInput(chatId, buyer?.state, item.product_id, Math.max(1, Number(item.qty) || 1), 0, {});
+    return null;
+  }
+  const meta: CoMeta = { items, coupon: null, ...(inputs ? { inputs } : {}), ...(customerInputs ? { customer_inputs: customerInputs } : {}) };
   const { lines, total } = await coTotals(meta, chatId);
   if (!lines.length) return null;
   meta.summary = lines.map((l) => `${l.qty}x ${l.product.name}`).join(", ");
@@ -7255,7 +7359,7 @@ async function handleCallback(cq: any) {
     } else {
       // Products that need buyer details (email etc.) must go through Buy, not the cart.
       const cartMi = await manualInputFor(productId!);
-      if (cartMi.kind !== "none") {
+      if (cartMi.kind !== "none" || (await buyerInputFields(productId!)).length) {
         await edit(
           "ℹ️ This product needs your details (for example an email) before payment, so it can't be added to the cart. Please open the product and tap <b>Buy</b>.",
           [[{ text: "⬅️ Back", callback_data: `p:${productId}` }]],

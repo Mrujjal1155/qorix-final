@@ -23,11 +23,14 @@ export async function buyApi(s: SupplierRow, path: string, body?: object, fetche
   if (!supportsBuyWatch(s.key, s.base_url)) throw new Error('Automatic purchase is not supported for this supplier');
   if (s.key !== 'digitalcore') {
     if (!body) return buyWatchApi()(s, path);
-    const purchase = body as { id: string; count: number; reference?: string };
+    const purchase = body as { id: string; count: number; reference?: string; customer_inputs?: Record<string, string> | null };
     if (!purchase.reference) throw new Error('A durable purchase reference is required');
     try {
-      const result = await supplierOrder(s, purchase.id, purchase.count, purchase.reference, { oneShot: true });
-      return { order_id: result.code, items: result.items };
+      const result = await supplierOrder(s, purchase.id, purchase.count, purchase.reference, {
+        oneShot: true, ...(purchase.customer_inputs ? { customerInputs: purchase.customer_inputs } : {}),
+      });
+      // `pending` = paid and queued for later delivery on the supplier side.
+      return { order_id: result.code, items: result.items, ...(result.pending === true ? { pending: true } : {}) };
     } catch (error) {
       // Only a proven rejection may pause rather than enter review; never guess stock errors.
       if ((error as { deliveryOutcome?: string })?.deliveryOutcome === 'rejected') throw new BuyRejected('SUPPLIER_REJECTED');

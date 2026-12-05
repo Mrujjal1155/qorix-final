@@ -1,6 +1,7 @@
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { likeExact } from "@/lib/ilike-escape";
 import { createServerFn } from "@tanstack/react-start";
+import { cleanInputsPayload } from "@/lib/suppliers/customer-inputs";
 import { resolveSiteOrigin } from "@/lib/site-url";
 import { bybitTxidSchema } from "@/lib/bybit-payment";
 import { chainSchema, chainTxid } from "@/lib/blockchain-payment";
@@ -133,7 +134,9 @@ export const getStoreProduct = createServerFn({ method: "GET" })
       }
     }
     const { productInStock, isStockCounted } = await import("@/lib/stock-status");
-    const shaped = { ...row, id: String(row.id ?? ""), name: String(row.name ?? ""), stock };
+    const { websiteInputFields } = await import("@/lib/website-customer-inputs.server");
+    const customer_input_fields = await websiteInputFields(String(row.id ?? "")).catch(() => []);
+    const shaped = { ...row, id: String(row.id ?? ""), name: String(row.name ?? ""), stock, customer_input_fields };
     return { ...shaped, in_stock: productInStock(shaped as any), stock_counted: isStockCounted(shaped as any) };
   });
 
@@ -262,6 +265,7 @@ const parseWebsiteOrderInput = (d: {
       customer_email: string;
       payment_method: string;
       txid: string;
+      customer_inputs?: Record<string, string>;
     }) => {
       const qty = Math.max(1, Math.min(MAX_WEB_QTY, Math.floor(Number(d.quantity) || 1)));
       const email = String(d.customer_email ?? "").trim();
@@ -275,7 +279,7 @@ const parseWebsiteOrderInput = (d: {
       if (method === "bybit") {
         bybitTxidSchema.parse(txid);
       }
-      return { product_id: String(d.product_id), quantity: qty, customer_name: name, customer_email: email, payment_method: method, txid };
+      return { product_id: String(d.product_id), quantity: qty, customer_name: name, customer_email: email, payment_method: method, txid, customer_inputs: cleanInputsPayload(d.customer_inputs) };
     };
 
 type WebsiteOrderInput = ReturnType<typeof parseWebsiteOrderInput>;
@@ -318,6 +322,9 @@ async function createWebsiteOrder(data: WebsiteOrderInput, owner: { telegram_id:
     const { supplierProductEnabled } = await import("@/lib/suppliers/visibility-guard.server");
     if (!(await supplierProductEnabled(supabaseAdmin, product))) throw new Error("Product is not available");
     const chainSnapshot = await assertWebsiteMethod(data.payment_method);
+    // Details the product needs from the buyer are checked before the order exists.
+    const { websiteCustomerInputs } = await import("@/lib/website-customer-inputs.server");
+    const buyerInputs = await websiteCustomerInputs(String(product.id), data.customer_inputs);
 
     // Never accept a supplier order against a stale catalogue snapshot. Read
     // the supplier API immediately before submission and fail closed if its
@@ -407,7 +414,7 @@ async function createWebsiteOrder(data: WebsiteOrderInput, owner: { telegram_id:
         customer_email: data.customer_email,
         payment_method: data.payment_method,
         txid: data.txid,
-        meta: paymentMeta,
+        meta: { ...paymentMeta, ...(buyerInputs ? { customer_inputs: buyerInputs } : {}) },
       })
       .select("id,order_no")
       .maybeSingle();
@@ -519,7 +526,7 @@ export const placeWebsiteOrder = createServerFn({ method: "POST" })
 /** Telegram-connected website buyer: no name/email form; the order is saved under their bot account. */
 export const placeConnectedWebsiteOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { product_id: string; quantity: number; payment_method: string; txid: string }) =>
+  .inputValidator((d: { product_id: string; quantity: number; payment_method: string; txid: string; customer_inputs?: Record<string, string> }) =>
     parseWebsiteOrderInput({ ...d, customer_name: "Telegram user", customer_email: "placeholder@example.com" }),
   )
   .handler(async ({ data, context }) => {

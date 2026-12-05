@@ -48,7 +48,7 @@ export const getWebWallet = createServerFn({ method: "GET" })
 
 export const purchaseWithWebWallet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ product_id: z.string().uuid(), quantity: z.number().int().min(1).max(100000), request_id: z.string().uuid(), expected_total: z.number().positive() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ product_id: z.string().uuid(), quantity: z.number().int().min(1).max(100000), request_id: z.string().uuid(), expected_total: z.number().positive(), customer_inputs: z.record(z.string().max(40), z.string().max(254)).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const { db, tid } = await linkedTelegram(context.userId);
     if (tid) {
@@ -78,12 +78,19 @@ export const purchaseWithWebWallet = createServerFn({ method: "POST" })
       catch { throw new Error("Live stock could not be verified. Please try again shortly."); }
       if (available < data.quantity) throw new Error("Not enough stock is available.");
     }
+    // Details the product needs from the buyer are checked before the wallet is charged.
+    const { websiteCustomerInputs } = await import("@/lib/website-customer-inputs.server");
+    const buyerInputs = await websiteCustomerInputs(data.product_id, data.customer_inputs ?? {});
     const { data: result, error } = await db.rpc("purchase_website_wallet", { _user_id: context.userId, _product_id: data.product_id, _qty: data.quantity, _request_id: data.request_id, _expected_total: data.expected_total });
     if (error) {
       const safe = ["Insufficient wallet balance", "Stock unavailable", "Price changed. Refresh checkout", "Request already used", "Wallet unavailable"];
       throw new Error(safe.includes(error.message) ? error.message : "Could not place the wallet order. Please try again with the same checkout.");
     }
     const r = result as { id: string; order_no: number; email: string; changed: boolean };
+    if (r.changed && buyerInputs) {
+      const { error: saveError } = await (db as any).rpc("order_meta_merge", { p_order: r.id, p_patch: { customer_inputs: buyerInputs } });
+      if (saveError) console.error("[website-wallet] buyer details were not saved", r.id);
+    }
     // The wallet is already charged; keep the purchase/delivery running even if
     // the buyer closes the page or the connection drops.
     const { keepAlive } = await import("@/lib/bg.server");

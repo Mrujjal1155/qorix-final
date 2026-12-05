@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { cleanInputsPayload } from "@/lib/suppliers/customer-inputs";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { checkoutCustomer } from "@/lib/checkout-customer";
 
@@ -14,11 +15,11 @@ export const getOxapayStatus = createServerFn({ method: "GET" }).handler(async (
   }
 });
 
-type CheckoutInput = { product_id: string; quantity: number; customer_name?: string; customer_email?: string;  };
+type CheckoutInput = { customer_inputs?: Record<string, string>; product_id: string; quantity: number; customer_name?: string; customer_email?: string;  };
 function validateCheckout(d: CheckoutInput) {
   const pid = String(d.product_id ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(pid)) throw new Error("Invalid product");
-  return { product_id: pid, quantity: Math.max(1, Math.min(100000, Math.floor(Number(d.quantity) || 1))), customer_name: String(d.customer_name ?? ""), customer_email: String(d.customer_email ?? "") };
+  return { product_id: pid, quantity: Math.max(1, Math.min(100000, Math.floor(Number(d.quantity) || 1))), customer_name: String(d.customer_name ?? ""), customer_email: String(d.customer_email ?? ""), customer_inputs: cleanInputsPayload(d.customer_inputs) };
 }
 
 export const startOxapayCheckout = createServerFn({ method: "POST" })

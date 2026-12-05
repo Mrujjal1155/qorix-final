@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { cleanInputsPayload } from "@/lib/suppliers/customer-inputs";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { checkoutCustomer } from "@/lib/checkout-customer";
 
@@ -19,13 +20,13 @@ export const getEpsStatus = createServerFn({ method: "GET" }).handler(async () =
   }
 });
 
-type CheckoutInput = { product_id: string; quantity: number; customer_name?: string; customer_email?: string; customer_phone?: string; };
+type CheckoutInput = { customer_inputs?: Record<string, string>; product_id: string; quantity: number; customer_name?: string; customer_email?: string; customer_phone?: string; };
 function validateCheckout(d: CheckoutInput) {
   const pid = String(d.product_id ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(pid)) throw new Error("Invalid product");
   const phone = String(d.customer_phone ?? "").replace(/[^\d+]/g, "").slice(0, 20);
   if (phone.replace(/\D/g, "").length < 11) throw new Error("A valid Bangladeshi mobile number is required");
-  return { product_id: pid, quantity: Math.max(1, Math.min(100000, Math.floor(Number(d.quantity) || 1))), customer_name: String(d.customer_name ?? ""), customer_email: String(d.customer_email ?? ""), customer_phone: phone };
+  return { product_id: pid, quantity: Math.max(1, Math.min(100000, Math.floor(Number(d.quantity) || 1))), customer_name: String(d.customer_name ?? ""), customer_email: String(d.customer_email ?? ""), customer_phone: phone, customer_inputs: cleanInputsPayload(d.customer_inputs) };
 }
 
 export const startEpsCheckout = createServerFn({ method: "POST" })

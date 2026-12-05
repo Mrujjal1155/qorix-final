@@ -518,6 +518,8 @@ export async function purchase(
   let status = "pending";
   let failReason: string | null = null;
   let confirmedFailure = false;
+  // Paid and queued at the supplier (delivered later): never a failure, never bought again.
+  let supplierWaiting: { supplierId: string; code: string } | null = null;
 
   try {
     if (p.delivery_type === "auto" && p.supplier_id && p.supplier_external_id) {
@@ -537,11 +539,18 @@ export async function purchase(
         if (supplierCost) await supplierPreflight(sup, supplierCost * qty);
         const res = await supplierOrder(sup as any, String(p.supplier_external_id), qty, `qorix-api-${reserved.id}`, {
           customerEmail: input.customer_email ?? null,
+          ...(Object.keys(customerInputs).length
+            ? { customerInputs: await (await import("@/lib/suppliers/fulfil.server")).supplierCustomerInputs(
+                String(p.supplier_id), String(p.supplier_external_id), { customer_inputs: customerInputs }) }
+            : {}),
         });
         if (res.code) await (db as any).rpc("set_order_supplier_ref", { p_order: reserved.id, p_ref: String(res.code) }).then(() => {}, () => {});
         if (res.items.length) {
           delivered = res.items.join("\n---\n");
           status = "completed";
+        } else if (res.pending && res.code) {
+          supplierWaiting = { supplierId: String(sup.id), code: String(res.code) };
+          failReason = "Waiting for the supplier to deliver";
         } else failReason = "Supplier returned no items";
 
       }
@@ -583,7 +592,12 @@ export async function purchase(
     const { saveResellerDelivery } = await import("./delivery-save.server");
     const parked = await saveResellerDelivery(reserved.id, null, String(failReason ?? "Unknown delivery outcome"));
     if (!parked) return { ok: false as const, status: 503, error: "Delivery status could not be confirmed — please contact support." };
-    const notify = (async () => {
+    if (supplierWaiting) {
+      const { markSupplierPending } = await import("@/lib/suppliers/pending.server");
+      await markSupplierPending(reserved.id, supplierWaiting.supplierId, supplierWaiting.code).catch((e) => console.error("reseller pending mark failed", reserved.id, e));
+    }
+    const waitingNote = Boolean(supplierWaiting);
+    const notify = waitingNote ? Promise.resolve() : (async () => {
       const { notifyAdmins } = await import("@/lib/bot/engine.server");
       const esc = (t: string) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       await notifyAdmins(

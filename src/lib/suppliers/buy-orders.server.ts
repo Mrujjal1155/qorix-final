@@ -1,6 +1,8 @@
 import { buyBatchQuantity, buyOutcome, supportsBuyWatch, chooseBuyQuantity } from '../supplier-buy-rules';
 import { buyApi, buyWatchApi, BuyRejected } from './buy-api.server';
 
+class WaitSaveFailed extends Error {}
+
 export async function processBuyOrders(db: any, request: typeof buyApi = buyWatchApi()) {
   const { data: orders, error } = await db.from('supplier_buy_orders').select('*').eq('status', 'watching').order('created_at').limit(50);
   if (error) throw new Error('Buy orders unavailable');
@@ -35,15 +37,26 @@ export async function processBuyOrders(db: any, request: typeof buyApi = buyWatc
     if (claimError || !batch) break;
     purchases++;
     let status: string = 'unknown', items: string[] = [], supplierOrder: string | null = null, message = 'Purchase outcome uncertain; do not retry';
+    let waiting = false;
     try {
-      const result = await request(s, 'buy', { id: o.external_id, count: qty, reference: `qorix-buy-${batch}` });
+      const result = await request(s, 'buy', { id: o.external_id, count: qty, reference: `qorix-buy-${batch}`, ...(o.customer_inputs ? { customer_inputs: o.customer_inputs } : {}) });
       supplierOrder = typeof result.order_id === 'string' ? result.order_id : null;
       if (Array.isArray(result.items) && result.items.every((x: unknown) => typeof x === 'string')) items = result.items;
-      status = buyOutcome(items, qty);
-      message = status === 'completed' ? '' : 'Delivery count needs reconciliation';
+      if (result.pending === true && supplierOrder && !items.length) {
+        // Paid and queued at the supplier: wait for delivery, never buy again.
+        const { error: waitError } = await db.rpc('wait_supplier_buy_batch', { p_batch: batch, p_supplier_order: supplierOrder });
+        if (waitError) throw new WaitSaveFailed();
+        waiting = true;
+      }
+      if (!waiting) {
+        status = buyOutcome(items, qty);
+        message = status === 'completed' ? '' : 'Delivery count needs reconciliation';
+      }
     } catch (e) {
+      if (e instanceof WaitSaveFailed) throw new Error('Purchase needs reconciliation; automatic retry blocked');
       if (e instanceof BuyRejected) { status = 'rejected'; message = e.message; }
     }
+    if (waiting) break;
     // If saving fails, leave the submitted batch permanently unresolved; never POST again.
     const { error: saveError } = await db.rpc('finish_supplier_buy_batch', { p_batch: batch, p_status: status, p_items: items, p_supplier_order: supplierOrder, p_message: message });
     if (saveError) throw new Error('Purchase needs reconciliation; automatic retry blocked');

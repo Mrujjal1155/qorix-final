@@ -1,15 +1,29 @@
 import { buyOutcome, buyWatchProductEligible, instantBuyProblem, supportsBuyWatch } from '../supplier-buy-rules';
 import { buyApi, buyWatchApi, BuyRejected } from './buy-api.server';
+import { supplierInputFields } from './customer-inputs';
+import { validateCustomerInputs } from '@/lib/reseller/customer-inputs';
 
-export type BuyNowResult = { orderId: string; status: 'completed' | 'rejected' | 'unknown'; acquired: number; message: string };
+class WaitSaveFailed extends Error {}
+
+/** Details the supplier requires with this product, checked before anything is bought. */
+export function requiredBuyInputs(raw: unknown, inputs: unknown): Record<string, string> | null {
+  const fields = supplierInputFields(raw);
+  if (!fields.length) return null;
+  const checked = validateCustomerInputs(fields, inputs ?? {});
+  if (!checked.ok) throw new Error(`${checked.error}; nothing was bought`);
+  return checked.values;
+}
+
+export type BuyNowResult = { orderId: string; status: 'completed' | 'rejected' | 'unknown' | 'waiting'; acquired: number; message: string };
 
 /**
  * One immediate, admin-authorised purchase of a product that is in stock right now.
  * Reuses the buy-order batch claim so the supplier is asked at most once per click.
  */
-export async function buyAvailableNow(db: any, input: { adminId: string; productId: string; quantity: number }, request: typeof buyApi = buyWatchApi()): Promise<BuyNowResult> {
+export async function buyAvailableNow(db: any, input: { adminId: string; productId: string; quantity: number; customerInputs?: Record<string, string> }, request: typeof buyApi = buyWatchApi()): Promise<BuyNowResult> {
   const { data: p } = await db.from('supplier_products').select('id,supplier_id,external_id,name,raw').eq('id', input.productId).maybeSingle();
   if (!p || !buyWatchProductEligible(p.raw)) throw new Error('Product unavailable for automatic buying');
+  const customerInputs = requiredBuyInputs(p.raw, input.customerInputs);
   const { data: s } = await db.from('suppliers').select('*').eq('id', p.supplier_id).eq('is_enabled', true).maybeSingle();
   if (!s || !supportsBuyWatch(s.key, s.base_url)) throw new Error('Enable a supported supplier before buying');
 
@@ -24,6 +38,7 @@ export async function buyAvailableNow(db: any, input: { adminId: string; product
   const { data: order, error } = await db.from('supplier_buy_orders').insert({
     admin_id: input.adminId, supplier_id: p.supplier_id, supplier_product_id: p.id, external_id: p.external_id, product_name: p.name,
     target: input.quantity, status: 'watching', last_stock: stock, last_checked_at: new Date().toISOString(), stock_checks: 1,
+    ...(customerInputs ? { customer_inputs: customerInputs } : {}),
   }).select('id').single();
   if (error || !order) throw new Error(error?.code === '23505' ? 'An unfinished buy order already exists for this product' : 'Could not start the purchase; nothing was bought');
 
@@ -36,12 +51,19 @@ export async function buyAvailableNow(db: any, input: { adminId: string; product
 
   let status: BuyNowResult['status'] = 'unknown', items: string[] = [], supplierOrder: string | null = null, message = 'Purchase outcome uncertain; do not retry';
   try {
-    const result = await request(s, 'buy', { id: p.external_id, count: input.quantity, reference: `qorix-buy-${batch}` });
+    const result = await request(s, 'buy', { id: p.external_id, count: input.quantity, reference: `qorix-buy-${batch}`, ...(customerInputs ? { customer_inputs: customerInputs } : {}) });
     supplierOrder = typeof result.order_id === 'string' ? result.order_id : null;
     if (Array.isArray(result.items) && result.items.every((x: unknown) => typeof x === 'string')) items = result.items;
+    if (result.pending === true && supplierOrder && !items.length) {
+      // Paid and queued at the supplier: wait for delivery, never buy again.
+      const { error: waitError } = await db.rpc('wait_supplier_buy_batch', { p_batch: batch, p_supplier_order: supplierOrder });
+      if (waitError) throw new WaitSaveFailed();
+      return { orderId: order.id, status: 'waiting', acquired: 0, message: 'Paid — waiting for supplier delivery' };
+    }
     status = buyOutcome(items, input.quantity);
     message = status === 'completed' ? '' : 'Delivery count needs reconciliation';
   } catch (e) {
+    if (e instanceof WaitSaveFailed) throw new Error('Purchase needs reconciliation; do not buy again');
     if (e instanceof BuyRejected) { status = 'rejected'; message = e.message; }
   }
   // If saving fails the batch stays unresolved, which blocks any repeat purchase of this product.

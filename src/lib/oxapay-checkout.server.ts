@@ -1,6 +1,6 @@
 import { resolveSiteOrigin } from "@/lib/site-url";
 
-export async function createOxapayCheckout(data: { product_id: string; quantity: number; customer_name: string; customer_email: string; telegram_id: number; user_id: string | null;  }) {
+export async function createOxapayCheckout(data: { product_id: string; quantity: number; customer_name: string; customer_email: string; telegram_id: number; user_id: string | null; customer_inputs?: Record<string, string>; }) {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { oxapaySettings } = await import("@/lib/oxapay-settle.server");
     const { oxapayEnabled, oxapayKey, oxapayCreateInvoice } = await import("@/lib/oxapay.server");
@@ -17,6 +17,9 @@ export async function createOxapayCheckout(data: { product_id: string; quantity:
     if (!product || !product.is_active) throw new Error("Product is not available");
     const { supplierProductEnabled } = await import("@/lib/suppliers/visibility-guard.server");
     if (!(await supplierProductEnabled(db, product))) throw new Error("Product is not available");
+    // Details the product needs from the buyer are checked before any payment starts.
+    const { websiteCustomerInputs } = await import("@/lib/website-customer-inputs.server");
+    const buyerInputs = await websiteCustomerInputs(String(product.id), data.customer_inputs);
 
     if (product.supplier_id && product.supplier_external_id) {
       const { data: supplier } = await db.from("suppliers").select("*").eq("id", product.supplier_id).eq("is_enabled", true).maybeSingle();
@@ -59,7 +62,7 @@ export async function createOxapayCheckout(data: { product_id: string; quantity:
         customer_name: data.customer_name,
         customer_email: data.customer_email,
         payment_method: "oxapay",
-        meta: { gateway: "oxapay" },
+        meta: { gateway: "oxapay", ...(buyerInputs ? { customer_inputs: buyerInputs } : {}) },
       })
       .select("id,order_no")
       .maybeSingle();

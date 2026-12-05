@@ -15,6 +15,7 @@ import {
   type SupplierRow,
 } from "./api.server";
 import { existingProductSyncPatch } from "./sync-patch";
+import { supplierInputFields } from "./customer-inputs";
 import type { ReviewInput } from "./review.server";
 
 export type SupplierAlert = {
@@ -1077,6 +1078,7 @@ async function syncSupplierCoreUnlocked(sb: any, s: SupplierRow & Record<string,
         price,
         stock: p.stock,
         supplierEnabled: Boolean(s["is_enabled"]),
+        supplierInputFields: supplierInputFields(p.raw),
       });
 
       productUpdates.push({ id: prev.product_id, patch: productPatch });

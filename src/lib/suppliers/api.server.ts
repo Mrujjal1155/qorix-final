@@ -1,6 +1,7 @@
 // Server-only client for reseller supplier APIs (Qamify-compatible).
 // Never expose supplier names/branding to end users — this is internal only.
 import { isInsightStore, insightBalance, insightProducts, insightOrder } from "./insight.server";
+import { supplierOrderState, supplierOrderWaiting } from "./customer-inputs";
 
 export type SupplierRow = {
   id: string;
@@ -1020,7 +1021,7 @@ export async function supplierProducts(s: SupplierRow): Promise<SupplierProduct[
       // Service products (Vexoran `requires_stock: false`) carry `stock: null`
       // and are always sellable — treating that null as 0 wrongly showed them
       // as sold out on the site and in the bot.
-      const unlimited = p.requires_stock === false && p.available !== false;
+      const unlimited = (p.requires_stock === false && p.available !== false) || p.stock_unlimited === true;
       const bulkMin = Array.isArray(p.bulk_discounts) && p.bulk_discounts.length
         ? Number(p.bulk_discounts[0]?.min_qty) || undefined
         : undefined;
@@ -1192,8 +1193,8 @@ export async function supplierOrder(
   externalId: string,
   qty: number,
   idempotencyKey: string,
-  opts: { customerEmail?: string | null; oneShot?: boolean } = {},
-): Promise<{ code: string | null; items: string[] }> {
+  opts: { customerEmail?: string | null; customerInputs?: Record<string, string> | null; oneShot?: boolean } = {},
+): Promise<{ code: string | null; items: string[]; pending?: boolean }> {
   if (isInsightStore(s)) return insightOrder(s, externalId, qty, idempotencyKey, opts.oneShot === true);
   // Buy watches never probe alternate hosts/auth or submit replacement purchases.
   const orderCall = (supplier: SupplierRow, path: string, init: { method?: string; body?: any; headers?: Record<string, string> } = {}) =>
@@ -1336,7 +1337,11 @@ export async function supplierOrder(
         headers: isActionDialect(s) ? {} : { "Idempotency-Key": idemKey },
         body: isActionDialect(s)
           ? { product_id: externalId, quantity: qty, external_order_id: idempotencyKey }
-          : { product_id: Number(externalId), qty, idempotency_key: idempotencyKey },
+          : {
+              product_id: Number(externalId), qty, idempotency_key: idempotencyKey,
+              // Buyer details the product asks for travel with the order (one flat key → text object).
+              ...(opts.customerInputs && Object.keys(opts.customerInputs).length ? { customer_inputs: opts.customerInputs } : {}),
+            },
       });
   const action = isActionDialect(s);
   const order = (j.order ?? j.result ?? j.data?.order ?? (typeof j.data === "object" ? j.data : null) ?? j) as any;
@@ -1403,7 +1408,7 @@ export async function supplierOrder(
   if (!items.length && code && !action && !canboso) {
     let detail: any;
     try { detail = await orderCall(s, `/v1/orders/${encodeURIComponent(String(code))}`); }
-    catch (error) { if (opts.oneShot) return { code: String(code), items }; throw error; }
+    catch (error) { if (opts.oneShot) return { code: String(code), items, ...(supplierOrderWaiting(order) ? { pending: true } : {}) }; throw error; }
     const detailOrder = detail.order ?? detail.result ?? detail.data?.order ?? detail.data ?? detail;
     const detailItems = firstDeliveryItems(
       detailOrder.items,
@@ -1417,12 +1422,33 @@ export async function supplierOrder(
       detailOrder.content,
       detailOrder.data,
     );
+    const found = detailItems.map(formatDeliveryItem).filter(Boolean);
     return {
       code: String(code),
-      items: detailItems.map(formatDeliveryItem).filter(Boolean),
+      items: found,
+      // Paid and queued on the supplier side: the caller waits, never buys again.
+      ...(!found.length && supplierOrderWaiting(detailOrder) ? { pending: true } : {}),
     };
   }
   return { code: code ? String(code) : null, items };
+}
+
+/**
+ * Read a delivered-later order back from a Qamify-style supplier (GET only, never buys).
+ * Used to finish orders that were paid and queued for delivery on the supplier side.
+ */
+export async function supplierOrderStatus(s: SupplierRow, code: string) {
+  if (isActionDialect(s) || isCanboso(s) || isTechSellPro(s) || isInsightStore(s)) throw new Error("Order status lookup is unavailable for this supplier");
+  const detail = await call(s, `/v1/orders/${encodeURIComponent(code)}`, { oneShot: true });
+  const order = (detail?.order ?? detail?.data?.order ?? detail?.data ?? detail) as any;
+  if (String(order?.code ?? "") !== code) throw new Error("Supplier order reference mismatch");
+  const items = firstDeliveryItems(order?.items).map(formatDeliveryItem).filter(Boolean);
+  const qty = Number(order?.qty ?? order?.quantity ?? 0) || 0;
+  return {
+    ...supplierOrderState(order),
+    items: qty > 0 ? splitBulkDelivery(items, qty) : items,
+    instructions: typeof order?.instructions === "string" ? order.instructions.slice(0, 2000) : null,
+  };
 }
 
 

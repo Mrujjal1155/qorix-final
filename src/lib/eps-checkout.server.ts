@@ -1,6 +1,6 @@
 import { resolveSiteOrigin } from "@/lib/site-url";
 
-export async function createEpsCheckout(data: { product_id: string; quantity: number; customer_name: string; customer_email: string; telegram_id: number; user_id: string | null; customer_phone: string; }) {
+export async function createEpsCheckout(data: { product_id: string; quantity: number; customer_name: string; customer_email: string; telegram_id: number; user_id: string | null; customer_phone: string; customer_inputs?: Record<string, string>; }) {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { epsSettings } = await import("@/lib/eps-settle.server");
     const { epsConfig, initializePayment, newMerchantTransactionId, usdToBdt } = await import("@/lib/eps.server");
@@ -17,6 +17,9 @@ export async function createEpsCheckout(data: { product_id: string; quantity: nu
     if (!product || !product.is_active) throw new Error("Product is not available");
     const { supplierProductEnabled } = await import("@/lib/suppliers/visibility-guard.server");
     if (!(await supplierProductEnabled(supabaseAdmin, product))) throw new Error("Product is not available");
+    // Details the product needs from the buyer are checked before any payment starts.
+    const { websiteCustomerInputs } = await import("@/lib/website-customer-inputs.server");
+    const buyerInputs = await websiteCustomerInputs(String(product.id), data.customer_inputs);
 
     // Never sell a supplier item against a stale snapshot.
     if (product.supplier_id && product.supplier_external_id) {
@@ -72,7 +75,7 @@ export async function createEpsCheckout(data: { product_id: string; quantity: nu
         customer_email: data.customer_email,
         payment_method: "eps",
         txid: `EPS-${mtid}`,
-        meta: { gateway: "eps", bdt: amountBdt, rate: cfg.rate, phone: data.customer_phone },
+        meta: { gateway: "eps", bdt: amountBdt, rate: cfg.rate, phone: data.customer_phone, ...(buyerInputs ? { customer_inputs: buyerInputs } : {}) },
       } as any)
       .select("id,order_no")
       .maybeSingle();

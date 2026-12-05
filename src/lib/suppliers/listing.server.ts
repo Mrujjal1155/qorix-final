@@ -4,6 +4,8 @@
  * Used by the admin supplier table toggle and by the review-queue approval, so
  * both paths create/refresh the store product in exactly the same way.
  */
+import { supplierInputFields } from "./customer-inputs";
+
 export type SupplierListingInput = {
   id: string;
   is_listed?: boolean;
@@ -61,6 +63,8 @@ export async function applySupplierProductUpdate(sb: any, data: SupplierListingI
       // or a custom price must never re-enable something the admin turned off.
       ...(data.is_listed === true ? { is_active: Boolean(sup?.is_enabled) } : {}),
     };
+    const inputFields = supplierInputFields(merged.raw);
+    if (inputFields.length) productRow.customer_input_fields = inputFields;
     if (d.image_url) productRow.image_url = d.image_url;
     if (d.delivery_time) productRow.delivery_time = d.delivery_time;
     if (d.important_note) productRow.important_note = d.important_note;

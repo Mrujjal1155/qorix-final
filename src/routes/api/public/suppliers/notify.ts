@@ -37,6 +37,12 @@ async function run({ request }: { request: Request }) {
       reconcileProductPremiumIcons().catch(() => ({ prepared: 0 })),
       keepAlive(drainWebsiteOrderDeliveries().catch(() => ({ sent: 0 }))),
       keepAlive(recoverWebsiteFulfillment().catch(() => ({ checked: 0, delivered: 0 }))),
+      keepAlive(import("@/lib/suppliers/pending.server").then((m) => m.settlePendingSupplierOrders()).catch(() => ({ checked: 0, delivered: 0 }))),
+      keepAlive((async () => {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { settleWaitingBuyBatches } = await import("@/lib/suppliers/buy-pending.server");
+        return settleWaitingBuyBatches(supabaseAdmin);
+      })().catch(() => ({ checked: 0, settled: 0 }))),
     ]);
     return Response.json({ ok: true, ...res, recovered, resellerRecovered });
   } catch (e) {

@@ -1,5 +1,6 @@
 import { supabaseAdmin as db } from '@/integrations/supabase/client.server';
 import { websiteFulfillmentEligible, websitePaymentVerified } from './website-fulfillment';
+import { savedCustomerInputs } from './suppliers/customer-inputs';
 
 export async function fulfillWebsiteOrder(orderId: string): Promise<{ ok: boolean; reason?: string }> {
   const { data: order, error } = await db.from('orders').select('*').eq('id', orderId).maybeSingle();
@@ -24,10 +25,23 @@ export async function fulfillWebsiteOrder(orderId: string): Promise<{ ok: boolea
     const { data: supplier } = await db.from('suppliers').select('*').eq('id', product.supplier_id).eq('is_enabled', true).maybeSingle();
     if (!supplier) throw new Error('Product unavailable');
     const { supplierOrder } = await import('@/lib/suppliers/api.server');
-    // Manual products never reach this branch; no customer email is sent to a supplier.
-    const result = await supplierOrder(supplier, product.supplier_external_id, order.quantity, `website-order-${orderId}`);
+    // Only the details the supplier itself asks for with this product are sent.
+    const { supplierCustomerInputs } = await import('@/lib/suppliers/fulfil.server');
+    const customerInputs = savedCustomerInputs(order.meta)
+      ? await supplierCustomerInputs(String(product.supplier_id), String(product.supplier_external_id), order.meta) : null;
+    const result = customerInputs
+      ? await supplierOrder(supplier, product.supplier_external_id, order.quantity, `website-order-${orderId}`, { customerInputs })
+      : await supplierOrder(supplier, product.supplier_external_id, order.quantity, `website-order-${orderId}`);
     if (result.code) await (db as any).rpc('set_order_supplier_ref', { p_order: orderId, p_ref: String(result.code) }).then(() => {}, () => {});
     items = result.items;
+    if (!items.length && result.pending && result.code) {
+      // Paid and queued at the supplier: keep the purchase claim (never bought
+      // again) and let the scheduled check deliver or refund it.
+      await db.rpc('finish_website_fulfillment', { _order_id: orderId, _token: token, _items: [], _reason: 'Waiting for the supplier to deliver' });
+      const { markSupplierPending } = await import('@/lib/suppliers/pending.server');
+      await markSupplierPending(orderId, String(supplier.id), String(result.code));
+      return { ok: true };
+    }
     const { data: finished, error: saveError } = await db.rpc('finish_website_fulfillment', { _order_id: orderId, _token: token, _items: items });
     if (saveError) throw new Error('Delivery received but could not be saved; review required (do not repurchase).');
     if (!finished || typeof finished !== 'object' || Array.isArray(finished) || finished['status'] !== 'completed')

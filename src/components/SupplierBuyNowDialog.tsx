@@ -11,14 +11,16 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { buyAvailableProduct, listBuyProducts } from '@/lib/supplier-buy.functions';
 import { instantBuyProblem } from '@/lib/supplier-buy-rules';
+import { SupplierBuyInputFields, buyInputsReady, type BuyInputField } from '@/components/SupplierBuyInputFields';
 
 interface BuySupplier { id: string; name: string; supported: boolean; enabled: boolean }
-interface BuyProduct { id: string; name: string; stock: number; min_qty: number; cost_price: number; currency: string }
+interface BuyProduct { id: string; name: string; stock: number; min_qty: number; cost_price: number; currency: string; input_fields?: BuyInputField[] }
 
 /** "Buy available" — one immediate purchase of a supplier product that is in stock now. */
 export function SupplierBuyNowDialog({ suppliers, onDone }: { suppliers: BuySupplier[]; onDone: () => unknown }) {
   const [open, setOpen] = useState(false), [confirm, setConfirm] = useState(false), [busy, setBusy] = useState(false);
   const [supplier, setSupplier] = useState(''), [product, setProduct] = useState(''), [search, setSearch] = useState(''), [quantity, setQuantity] = useState('1');
+  const [inputs, setInputs] = useState<Record<string, string>>({});
   const readProducts = useServerFn(listBuyProducts), buy = useServerFn(buyAvailableProduct);
   const query = useQuery({ queryKey: ['supplier-buy-available', supplier], queryFn: () => readProducts({ data: { supplierId: supplier, available: true } }), enabled: open && Boolean(supplier), staleTime: 0 });
   const all = (query.data ?? []) as BuyProduct[];
@@ -32,11 +34,12 @@ export function SupplierBuyNowDialog({ suppliers, onDone }: { suppliers: BuySupp
     if (!chosen) return;
     setBusy(true);
     try {
-      const result = await buy({ data: { productId: chosen.id, quantity: qty } });
-      if (result.status === 'completed') toast.success(`Bought ${result.acquired} — download it from the list`);
+      const result = await buy({ data: { productId: chosen.id, quantity: qty, ...(chosen.input_fields?.length ? { customerInputs: inputs } : {}) } });
+      if (result.status === 'waiting') toast.success('Paid — the supplier will deliver it later. It appears in the list when ready.');
+      else if (result.status === 'completed') toast.success(`Bought ${result.acquired} — download it from the list`);
       else if (result.status === 'rejected') toast.error(`Supplier refused the purchase: ${result.message}`);
       else toast.warning('Purchase sent but the result is unclear — check Review before buying again');
-      setOpen(false); setProduct(''); setQuantity('1');
+      setOpen(false); setProduct(''); setQuantity('1'); setInputs({});
     } catch (e) { toast.error(e instanceof Error ? e.message : 'Purchase failed'); }
     finally { setBusy(false); setConfirm(false); await onDone(); }
   }
@@ -48,11 +51,12 @@ export function SupplierBuyNowDialog({ suppliers, onDone }: { suppliers: BuySupp
       <div className="space-y-4">
         <div><Label>Supplier</Label><Select value={supplier} onValueChange={v => { setSupplier(v); setProduct(''); setSearch(''); }}><SelectTrigger><SelectValue placeholder="Select supplier"/></SelectTrigger><SelectContent>{suppliers.map(s => <SelectItem key={s.id} value={s.id} disabled={!s.supported || !s.enabled}>{s.name}{!s.supported ? ' · automatic buying unavailable' : !s.enabled ? ' · disabled' : ''}</SelectItem>)}</SelectContent></Select></div>
         <Input aria-label="Search available products" placeholder="Search products" value={search} onChange={e => setSearch(e.target.value)}/>
-        <div><Label>Product</Label><Select value={product} onValueChange={setProduct}><SelectTrigger className="h-auto min-h-10 whitespace-normal"><SelectValue placeholder="Select product"/></SelectTrigger><SelectContent>{products.map(p => <SelectItem key={p.id} value={p.id}>{p.name} · Stock {p.stock} · {p.cost_price} {p.currency}</SelectItem>)}</SelectContent></Select></div>
+        <div><Label>Product</Label><Select value={product} onValueChange={v => { setProduct(v); setInputs({}); }}><SelectTrigger className="h-auto min-h-10 whitespace-normal"><SelectValue placeholder="Select product"/></SelectTrigger><SelectContent>{products.map(p => <SelectItem key={p.id} value={p.id}>{p.name} · Stock {p.stock} · {p.cost_price} {p.currency}</SelectItem>)}</SelectContent></Select></div>
         {supplier && <p role="status" className="text-sm text-muted-foreground">{query.isPending ? 'Loading available products…' : query.error ? 'Products unavailable — try again' : `${products.length} products in stock`}</p>}
         <div><Label htmlFor="buy-now-quantity">Quantity</Label><Input id="buy-now-quantity" type="number" inputMode="numeric" min={1} max={1000} step={1} value={quantity} onChange={e => setQuantity(e.target.value)}/></div>
         {chosen && (problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : <p className="text-sm text-muted-foreground">Estimated cost: <span className="font-semibold tabular-nums text-foreground">{total} {chosen.currency}</span></p>)}
-        <Button className="w-full" disabled={busy || !chosen || Boolean(problem)} onClick={() => setConfirm(true)}>Review purchase</Button>
+        <SupplierBuyInputFields idPrefix="buy-now-input" fields={chosen?.input_fields} values={inputs} onChange={setInputs}/>
+        <Button className="w-full" disabled={busy || !chosen || Boolean(problem) || !buyInputsReady(chosen?.input_fields, inputs)} onClick={() => setConfirm(true)}>Review purchase</Button>
       </div>
     </DialogContent></Dialog>
     <AlertDialog open={confirm} onOpenChange={v => { if (!busy) setConfirm(v); }}><AlertDialogContent>

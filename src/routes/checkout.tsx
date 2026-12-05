@@ -121,6 +121,8 @@ function CheckoutPage() {
   const [phone, setPhone] = useState("");
   const [picked, setMethod] = useState<string>("binance");
   const [txid, setTxid] = useState("");
+  // Details this product needs from the buyer (for example an email or a code).
+  const [buyerInputs, setBuyerInputs] = useState<Record<string, string>>({});
 
   const visibleMethods = METHODS.filter((m) =>
     m.id.startsWith("chain_") ? Boolean(pay?.[m.key]) : m.id === "bybit" ? Boolean(pay?.["bybit_uid"]) : m.id === "binance" ? pay?.["enable_payid"] !== "0" : pay?.["enable_crypto"] !== "0",
@@ -171,8 +173,10 @@ function CheckoutPage() {
   const hasWallet = connected || Boolean(webWallet);
   const walletBalance = tgLink?.linked ? tgLink.balance : (webWallet?.balance ?? 0);
   const walletAllowed = canPayCheckoutWallet(hasWallet, tgLink?.linked ? tgLink.banned : Boolean(webWallet?.banned), walletBalance, total);
+  const inputFields = product?.customer_input_fields ?? [];
+  const inputsReady = inputFields.every((field) => !field.required || Boolean(buyerInputs[field.key]?.trim()));
   const walletMut = useMutation({
-    mutationFn: () => purchaseWallet({ data: { product_id: id, quantity: qty, request_id: walletRequest, expected_total: Math.round(total * 100) / 100 } }),
+    mutationFn: () => purchaseWallet({ data: { product_id: id, quantity: qty, request_id: walletRequest, expected_total: Math.round(total * 100) / 100, customer_inputs: buyerInputs } }),
     onSuccess: (r) => {
       sessionStorage.removeItem(`wallet-checkout:${id}:${qty}`);
       void qc.invalidateQueries({ queryKey: ["checkout-tg-link"] });
@@ -186,10 +190,10 @@ function CheckoutPage() {
   const mut = useMutation({
     mutationFn: async () => {
       if (connected) {
-        return submitConnected({ data: { product_id: id, quantity: qty, payment_method: method, txid } });
+        return submitConnected({ data: { product_id: id, quantity: qty, payment_method: method, txid, customer_inputs: buyerInputs } });
       }
       const r = await submit({
-        data: { product_id: id, quantity: qty, customer_name: name, customer_email: email, payment_method: method, txid },
+        data: { product_id: id, quantity: qty, customer_name: name, customer_email: email, payment_method: method, txid, customer_inputs: buyerInputs },
       });
       return { ...r, email };
     },
@@ -204,7 +208,7 @@ function CheckoutPage() {
   // gateway where they choose bKash / Nagad / Rocket / card.
   const epsMut = useMutation({
     mutationFn: () =>
-      (connected ? startConnectedEps : startEps)({ data: { product_id: id, quantity: qty, customer_name: name, customer_email: email, customer_phone: phone } }),
+      (connected ? startConnectedEps : startEps)({ data: { product_id: id, quantity: qty, customer_name: name, customer_email: email, customer_phone: phone, customer_inputs: buyerInputs } }),
     onSuccess: (r) => {
       if (typeof window !== "undefined") window.location.href = r.url;
     },
@@ -213,7 +217,7 @@ function CheckoutPage() {
 
   const oxaMut = useMutation({
     mutationFn: () =>
-      (connected ? startConnectedOxa : startOxa)({ data: { product_id: id, quantity: qty, customer_name: name, customer_email: email } }),
+      (connected ? startConnectedOxa : startOxa)({ data: { product_id: id, quantity: qty, customer_name: name, customer_email: email, customer_inputs: buyerInputs } }),
     onSuccess: (r) => {
       if (typeof window !== "undefined") window.location.href = r.url;
     },
@@ -331,7 +335,25 @@ function CheckoutPage() {
 
             {step === "details" && (
               <div className="grid gap-4 md:grid-cols-2">
-                {hasWallet && <Button className="md:col-span-2" disabled={!walletAllowed || !walletRequest || walletMut.isPending} onClick={() => walletMut.mutate()}><Wallet className="h-4 w-4" /> {walletMut.isPending ? "Purchasing…" : `Pay with Wallet · ${money(walletBalance)}`}</Button>}
+                {inputFields.length > 0 && (
+                  <div className="space-y-3 rounded-lg border border-border bg-muted/40 p-3 md:col-span-2">
+                    <p className="text-sm font-semibold">Details needed for this order</p>
+                    <p className="text-xs text-muted-foreground">This product is set up on your own account, so please enter these carefully before paying.</p>
+                    {inputFields.map((field) => (
+                      <div key={field.key} className="space-y-1">
+                        <Label htmlFor={`buyer-input-${field.key}`}>{field.label}{field.required ? " *" : " (optional)"}</Label>
+                        <Input
+                          id={`buyer-input-${field.key}`}
+                          type={field.type === "email" ? "email" : field.type === "phone" ? "tel" : "text"}
+                          maxLength={254}
+                          value={buyerInputs[field.key] ?? ""}
+                          onChange={(e) => setBuyerInputs((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {hasWallet && <Button className="md:col-span-2" disabled={!inputsReady || !walletAllowed || !walletRequest || walletMut.isPending} onClick={() => walletMut.mutate()}><Wallet className="h-4 w-4" /> {walletMut.isPending ? "Purchasing…" : `Pay with Wallet · ${money(walletBalance)}`}</Button>}
                 {!connected && !checkingConnection && !connectionError && <><div className="space-y-1">
                   <Label>Your name</Label>
                   <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="John Doe" />
@@ -433,7 +455,7 @@ function CheckoutPage() {
                 {isOxa ? (
                   <Button
                     className="md:col-span-2"
-                    disabled={checkingConnection || connectionError || (!connected && (!name.trim() || !email.trim())) || oxaMut.isPending}
+                    disabled={!inputsReady || checkingConnection || connectionError || (!connected && (!name.trim() || !email.trim())) || oxaMut.isPending}
                     onClick={() => oxaMut.mutate()}
                   >
                     {oxaMut.isPending ? "Opening secure payment…" : `Pay ${priceTag(total)} with crypto`}{" "}
@@ -442,7 +464,7 @@ function CheckoutPage() {
                 ) : isEps ? (
                   <Button
                     className="md:col-span-2"
-                    disabled={checkingConnection || connectionError || (!connected && (!name.trim() || !email.trim())) || phone.replace(/\D/g, "").length < 11 || epsMut.isPending}
+                    disabled={!inputsReady || checkingConnection || connectionError || (!connected && (!name.trim() || !email.trim())) || phone.replace(/\D/g, "").length < 11 || epsMut.isPending}
                     onClick={() => epsMut.mutate()}
                   >
                     {epsMut.isPending
@@ -451,7 +473,7 @@ function CheckoutPage() {
                     <ArrowRight className="h-4 w-4" />
                   </Button>
                 ) : (
-                  <Button className="md:col-span-2" disabled={checkingConnection || connectionError || (!connected && (!name.trim() || !email.trim()))} onClick={() => go("pay")}>
+                  <Button className="md:col-span-2" disabled={!inputsReady || checkingConnection || connectionError || (!connected && (!name.trim() || !email.trim()))} onClick={() => go("pay")}>
                     Continue to payment <ArrowRight className="h-4 w-4" />
                   </Button>
                 )}
@@ -523,7 +545,7 @@ function CheckoutPage() {
                   </Button>
                   <Button
                     className="flex-1"
-                    disabled={!product || !name.trim() || !email.trim() || !txid.trim() || mut.isPending}
+                    disabled={!product || !inputsReady || !name.trim() || !email.trim() || !txid.trim() || mut.isPending}
                     onClick={() => mut.mutate()}
                   >
                     {mut.isPending ? "Placing order…" : `Place order · ${priceTag(total)}`}
