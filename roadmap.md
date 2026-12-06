@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Add dashboard-only snow caps, icicles and light snowfall across all admin themes, preserving controls, colours, section order and reduced-motion preferences.
+- [ ] Verify winter decoration on the owner's signed-in dashboard; user-managed authentication prevents sandbox sign-in. Publication requires separate permission.
+
 - [x] Allow separate Buy available purchases of the same manual product after provider-confirmed acceptance; use Waiting delivery, preserve per-order claims and uncertain/submitted cross-order blocking.
 - [ ] Verify repeated manual purchases in the signed-in admin after separately approved publication/spending; external unmanaged authentication prevents sandbox sign-in, no real purchase authorized.
 

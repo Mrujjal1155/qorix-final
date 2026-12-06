@@ -21,7 +21,7 @@ export function SupplierWalletCards() {
   const colors = colorIndexesFor(balances.map((b) => b.name));
 
   return (
-    <div className="mt-8 border-t border-border/70 pt-6">
+    <div className="winter-edge mt-8 border-t border-border/70 pt-6">
       <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
         Supplier API balances
       </h2>
@@ -32,7 +32,7 @@ export function SupplierWalletCards() {
           return (
             <div
               key={b.id}
-              className="min-w-0 rounded-xl border px-3 py-2"
+              className="winter-edge min-w-0 rounded-xl border px-3 py-2"
               style={{ borderColor: style.borderColor, backgroundColor: style.backgroundColor }}
             >
               <div className="flex min-w-0 items-center gap-1.5">

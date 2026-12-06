@@ -69,6 +69,10 @@
 }
 
 :root {
+  --winter-snow: oklch(0.99 0.004 225);
+  --winter-ice: oklch(0.86 0.045 225);
+  --winter-shadow: oklch(0.55 0.055 230 / 0.25);
+  --winter-flake: oklch(0.94 0.025 225 / 0.5);
   --admin-logo-surface: oklch(1 0 0);
   --buy-waiting: oklch(0.55 0.18 255);
   --buy-waiting-foreground: oklch(0.99 0 0);
@@ -837,4 +841,84 @@
   --border: oklch(0.4 0.02 250);
   --input: oklch(0.4 0.02 250);
   --hairline: oklch(0.4 0.02 250);
+}
+
+/* Winter decoration is opt-in on the overview only, never on AdminShell. */
+.dashboard-winter {
+  position: relative;
+  isolation: isolate;
+}
+.admin-light .dashboard-winter {
+  --winter-flake: oklch(0.65 0.055 225 / 0.45);
+}
+.dashboard-winter :is(.admin-panel, .winter-edge) {
+  position: relative;
+}
+.dashboard-winter :is(.admin-panel, .winter-edge)::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+  top: -7px;
+  left: 3px;
+  right: 3px;
+  height: 17px;
+  border-radius: 70% 80% 25% 30% / 70% 80% 25% 30%;
+  background: linear-gradient(180deg, var(--winter-snow) 45%, var(--winter-ice));
+  filter: drop-shadow(0 2px 1px var(--winter-shadow));
+  clip-path: polygon(0 55%, 2% 36%, 8% 30%, 12% 8%, 18% 18%, 24% 35%, 35% 20%, 40% 3%, 48% 25%, 55% 18%, 65% 32%, 72% 10%, 80% 22%, 89% 12%, 96% 30%, 100% 45%, 100% 72%, 94% 86%, 85% 68%, 77% 88%, 65% 72%, 59% 100%, 48% 74%, 35% 88%, 26% 72%, 14% 91%, 6% 73%, 0 85%);
+}
+.dashboard-winter :is(.admin-panel, .winter-edge)::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+  top: 3px;
+  right: 22%;
+  width: 22px;
+  height: 12px;
+  background: linear-gradient(180deg, var(--winter-snow), var(--winter-ice));
+  clip-path: polygon(0 0, 100% 0, 90% 65%, 80% 20%, 60% 100%, 42% 20%, 24% 70%, 13% 20%);
+  opacity: 0.85;
+}
+.dashboard-snowfall {
+  position: absolute;
+  inset: -16px -8px 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+  contain: paint;
+}
+.dashboard-snowflake {
+  position: absolute;
+  top: -20px;
+  width: 11px;
+  height: 11px;
+  color: var(--winter-flake);
+  stroke-width: 1.25;
+  animation: dashboard-snow-drift 19s linear infinite;
+}
+.dashboard-snowflake:nth-child(1) { left: 3%; animation-delay: -3s; }
+.dashboard-snowflake:nth-child(2) { left: 12%; animation-delay: -14s; animation-duration: 23s; }
+.dashboard-snowflake:nth-child(3) { left: 21%; animation-delay: -8s; width: 7px; height: 7px; }
+.dashboard-snowflake:nth-child(4) { left: 30%; animation-delay: -18s; animation-duration: 26s; }
+.dashboard-snowflake:nth-child(5) { left: 38%; animation-delay: -6s; }
+.dashboard-snowflake:nth-child(6) { left: 46%; animation-delay: -21s; animation-duration: 28s; width: 8px; height: 8px; }
+.dashboard-snowflake:nth-child(7) { left: 54%; animation-delay: -11s; animation-duration: 24s; }
+.dashboard-snowflake:nth-child(8) { left: 62%; animation-delay: -1s; }
+.dashboard-snowflake:nth-child(9) { left: 71%; animation-delay: -16s; animation-duration: 27s; }
+.dashboard-snowflake:nth-child(10) { left: 79%; animation-delay: -5s; width: 7px; height: 7px; }
+.dashboard-snowflake:nth-child(11) { left: 87%; animation-delay: -12s; animation-duration: 22s; }
+.dashboard-snowflake:nth-child(12) { left: 95%; animation-delay: -9s; animation-duration: 25s; }
+@keyframes dashboard-snow-drift {
+  from { transform: translate3d(-8px, -20px, 0) rotate(0deg); }
+  to { transform: translate3d(12px, 110vh, 0) rotate(150deg); }
+}
+@media (max-width: 639px) {
+  .dashboard-snowflake:nth-child(even) { display: none; }
+  .dashboard-winter :is(.admin-panel, .winter-edge)::before { height: 14px; top: -6px; }
+  .dashboard-winter :is(.admin-panel, .winter-edge)::after { height: 9px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-snowfall { display: none; }
 }

@@ -1,1 +1,2 @@
 - Website Premium Icons uses the shared browser-safe placement registry; only authorized bot/web saves prepare public artwork before storing website-only settings, so credentials never reach the renderer and bot icons stay independent.
+- Winter decoration mounts only in the dashboard overview, with scoped global-CSS snow caps and a pointer-transparent, reduced-motion-aware snowfall layer; shared admin shells stay undecorated to avoid leaking seasonal effects to other pages.

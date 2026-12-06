@@ -10,6 +10,7 @@ import {
 } from "@/lib/admin.functions";
 import { AdminShell, AdminPanel, money } from "@/components/AdminShell";
 import { SupplierWalletCards } from "@/components/admin/SupplierWalletCards";
+import { DashboardSnowfall } from "@/components/admin/DashboardSnowfall";
 import { Button } from "@/components/ui/button";
 import {
   Plus,
@@ -139,9 +140,11 @@ function OverviewPage() {
         </Button>
       }
     >
+      <div className="dashboard-winter">
+      <DashboardSnowfall />
       <VisibilityAlertBanner />
 
-      <div className="flex flex-wrap items-center gap-x-10 gap-y-5 border-b border-border/70 pb-7">
+      <div className="winter-edge flex flex-wrap items-center gap-x-10 gap-y-5 border-b border-border/70 pt-4 pb-7">
         {highlights.map((h) => (
           <div key={h.note} className="flex min-w-0 items-center gap-3">
             <span className={`grid size-11 shrink-0 place-items-center rounded-xl ${toneClass[h.tone]}`}>
@@ -213,6 +216,7 @@ function OverviewPage() {
 
       {/* Supplier wallet cards sit at the very end of the dashboard scroll. */}
       <SupplierWalletCards />
+      </div>
     </AdminShell>
   );
 }
@@ -258,7 +262,7 @@ function VisibilityAlertBanner() {
   return (
     <div className="mb-5 space-y-3">
       {ticketCount > 0 && (
-        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-primary/50 bg-primary/10 p-4">
+        <div className="winter-edge flex flex-wrap items-center gap-3 rounded-2xl border border-primary/50 bg-primary/10 p-4">
           <LifeBuoy className="size-5 shrink-0 text-primary" />
           <p className="min-w-0 flex-1 text-sm font-medium">
             {ticketCount} support ticket{ticketCount > 1 ? "s" : ""} waiting for your reply.
@@ -272,7 +276,7 @@ function VisibilityAlertBanner() {
       )}
 
       {supplierRows.length > 0 && (
-        <div className="rounded-2xl border border-warning/60 bg-warning/10 p-4">
+        <div className="winter-edge rounded-2xl border border-warning/60 bg-warning/10 p-4">
           <div className="flex flex-wrap items-center gap-3">
             <ShieldAlert className="size-5 shrink-0 text-warning" />
             <p className="min-w-0 flex-1 text-sm font-semibold">
@@ -301,7 +305,7 @@ function VisibilityAlertBanner() {
       )}
 
       {rows.length > 0 && (
-        <div className="rounded-2xl border border-destructive/50 bg-destructive/10 p-4">
+        <div className="winter-edge rounded-2xl border border-destructive/50 bg-destructive/10 p-4">
           <div className="flex flex-wrap items-center gap-3">
             <ShieldAlert className="size-5 shrink-0 text-destructive" />
             <p className="min-w-0 flex-1 text-sm font-semibold text-destructive">
