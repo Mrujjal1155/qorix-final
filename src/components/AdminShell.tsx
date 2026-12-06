@@ -187,7 +187,7 @@ export function AdminShell({
             src={brandLogo}
             name={brandName}
             className={cn(
-              "h-auto max-h-12 w-full shrink-0 rounded-lg object-contain",
+              "h-auto max-h-12 w-full shrink-0 rounded-lg bg-admin-logo-surface p-1 object-contain",
               collapsed && "lg:size-11 lg:max-h-none lg:w-auto",
             )}
             textClassName={collapsed ? "text-base" : "text-xl"}

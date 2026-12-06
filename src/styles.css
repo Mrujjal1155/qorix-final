@@ -65,9 +65,11 @@
   --color-warning-foreground: var(--warning-foreground);
   --color-buy-waiting: var(--buy-waiting);
   --color-buy-waiting-foreground: var(--buy-waiting-foreground);
+  --color-admin-logo-surface: var(--admin-logo-surface);
 }
 
 :root {
+  --admin-logo-surface: oklch(1 0 0);
   --buy-waiting: oklch(0.55 0.18 255);
   --buy-waiting-foreground: oklch(0.99 0 0);
   --radius: 0.75rem;
