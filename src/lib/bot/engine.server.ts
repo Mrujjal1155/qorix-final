@@ -53,6 +53,7 @@ import { renderRich, plainRich, messageToRich } from "@/lib/bot/richtext";
 import { telegramFavoritesPage, TELEGRAM_TOP_PRODUCTS_KEY, TELEGRAM_VAULT_PRODUCTS_KEY, parseTopProductIds, selectTopProducts } from "@/lib/telegram-top-products";
 import { TELEGRAM_TOP_CATEGORIES_KEY, chunk, paginateRows, pickTopCategories } from "@/lib/bot/shop-layout";
 import { availableCatalogue, availableFirst, categoryCatalogue, categoryHasStock, isOutOfStock, stockRowStyle, stockedCategoriesFirst, telegramCategories } from "@/lib/bot/catalogue";
+import { isUnlimitedStock } from "@/lib/stock-status";
 import { SHOP_DESIGN_KEY, shopDesign, simpleShopEntries, simplePlanStock, categoryBannerKey, categoryDescriptionKey } from "@/lib/bot/simple-shop";
 import {
   credentialItems,
@@ -2237,7 +2238,7 @@ async function productView(productId: string, chatId?: number, websiteOwner: num
   const rows: Array<[string, string]> = [[uiTag(settings, "prod_price"), price]];
   if (hasDrop && ends) rows.push([uiTag(settings, "prod_ends"), escapeHtml(ends)]);
   if (p.delivery_type !== "manual" || p.manual_stock_limited)
-    rows.push([uiTag(settings, "prod_stock"), `<b>${stock} available</b>`]);
+    rows.push([uiTag(settings, "prod_stock"), isUnlimitedStock(stock) ? "<b>Unlimited</b>" : `<b>${stock} available</b>`]);
   // Use the existing saved facts, without inventing warranty or account type.
   const detailRows = Array.isArray((p as any).details)
     ? ((p as any).details as any[])

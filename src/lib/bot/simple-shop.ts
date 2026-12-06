@@ -1,3 +1,4 @@
+import { isUnlimitedStock } from "@/lib/stock-status";
 import { availableFirst, categoryCatalogue, isOutOfStock, stockedCategoriesFirst } from "./catalogue";
 
 export const SHOP_DESIGN_KEY = "telegram_shop_design";
@@ -14,7 +15,7 @@ export function simpleShopEntries<C extends SimpleCategory, P extends SimpleProd
   return stockedCategoriesFirst(categories, products, links).map(category => {
     const plans = availableFirst(categoryCatalogue(products, category.id, links));
     const prices = plans.map(p => Number(p.price));
-    const unlimited = plans.some(p => p.delivery_type === "manual" && !p.manual_stock_limited);
+    const unlimited = plans.some(p => (p.delivery_type === "manual" && !p.manual_stock_limited) || isUnlimitedStock(p.stock));
     const inStock = plans.some(p => !isOutOfStock(p));
     return {
       category, plans, inStock,
@@ -28,5 +29,5 @@ export function simpleShopEntries<C extends SimpleCategory, P extends SimpleProd
 }
 
 export function simplePlanStock(p: SimpleProduct): string {
-  return p.delivery_type === "manual" && !p.manual_stock_limited ? "Unlimited" : isOutOfStock(p) ? "Sold out" : `${p.stock ?? 0} left`;
+  return (p.delivery_type === "manual" && !p.manual_stock_limited) || isUnlimitedStock(p.stock) ? "Unlimited" : isOutOfStock(p) ? "Sold out" : `${p.stock ?? 0} left`;
 }

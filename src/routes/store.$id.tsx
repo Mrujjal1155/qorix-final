@@ -38,6 +38,7 @@ import { breadcrumbJsonLd, metaText, productMetaDescription, productImageUrl } f
 import { useMobileTemplate } from "@/components/mobile/BotFrame";
 import { BotProductPage } from "@/components/mobile/BotProductPage";
 import { websiteQuantity } from "@/lib/telegram-website-login";
+import { isUnlimitedStock } from "@/lib/stock-status";
 
 
 
@@ -177,6 +178,7 @@ function ProductPage() {
 
   const total = Number(product?.price ?? 0) * qty;
   const stock = Number((product as any)?.stock ?? 0);
+  const unlimitedStock = isUnlimitedStock(stock);
   const auto = product?.delivery_type === "auto";
   const oldPrice = Number(product?.old_price ?? 0);
   const off = oldPrice > Number(product?.price ?? 0) ? Math.round(((oldPrice - Number(product?.price)) / oldPrice) * 100) : 0;
@@ -335,13 +337,13 @@ function ProductPage() {
             <div className="mt-4 rounded-2xl border border-border bg-card p-4">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-semibold">
                 <span className="inline-flex items-center gap-1.5 text-success">
-                  <span className="h-2 w-2 rounded-full bg-success" /> Available: {counted ? `${stock} units` : "On order"}
+                  <span className="h-2 w-2 rounded-full bg-success" /> Available: {!counted ? "On order" : unlimitedStock ? "Unlimited" : `${stock} units`}
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-primary">
                   <span className="h-2 w-2 rounded-full bg-primary" /> Sold: {sold} units
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                  <span className="h-2 w-2 rounded-full bg-muted-foreground" /> Total Stock: {counted ? `${stock + sold} units` : "Unlimited"}
+                  <span className="h-2 w-2 rounded-full bg-muted-foreground" /> Total Stock: {counted && !unlimitedStock ? `${stock + sold} units` : "Unlimited"}
                 </span>
               </div>
               <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">

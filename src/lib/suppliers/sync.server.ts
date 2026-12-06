@@ -1263,6 +1263,15 @@ async function syncSupplierCoreUnlocked(sb: any, s: SupplierRow & Record<string,
       lowOrOut: 0,
     };
   }
+  // Buyer details the supplier requires are not part of the snapshot write,
+  // so they are saved here — only when they differ from the stored product.
+  for (const { id, patch } of productUpdates) {
+    const fields = patch["customer_input_fields"];
+    if (!Array.isArray(fields) || !fields.length) continue;
+    if (JSON.stringify(productsById.get(id)?.customer_input_fields ?? null) === JSON.stringify(fields)) continue;
+    const { error: fieldsErr } = await sb.from("products").update({ customer_input_fields: fields }).eq("id", id);
+    if (fieldsErr) console.error("Buyer detail fields write failed:", id, fieldsErr.message);
+  }
   // Only committed, non-stale snapshots may create alerts. The unique event
   // key makes webhook/poll overlap harmless even when both observed the change.
   // Flash-sale state lives on the product row (price already written above).

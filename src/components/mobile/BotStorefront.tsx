@@ -1,3 +1,4 @@
+import { stockCountText } from "@/lib/stock-status";
 import { usdPrice } from "@/lib/price-format";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -242,7 +243,7 @@ export function BotStorefront(props: {
             <Key key={p.id} tone={p.in_stock === false ? "red" : "blue"} img={imgOf(p)} icon={Package}
               leading={<ProductPremiumIcon productId={p.id} fallback={imgOf(p) ? <img src={imgOf(p)} alt="" className="h-6 w-6 shrink-0 rounded-md object-cover" /> : <Package className="h-4 w-4 shrink-0" />} />}
               onClick={() => setView({ k: "prod", id: p.id, from: view })}>
-              {stripEmoji(p.name)} | {money(p.price)} | <ButtonPremiumIcon setting="ui_icon_prod_stock" fallback={Boxes} /> {Number(p.stock ?? 0)}
+              {stripEmoji(p.name)} | {money(p.price)} | <ButtonPremiumIcon setting="ui_icon_prod_stock" fallback={Boxes} /> {stockCountText(p.stock)}
             </Key>
           ))}
           {slice.length === 0 && <p className="text-center text-sm text-tg-bubble-fg">No products here yet.</p>}

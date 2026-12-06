@@ -1,3 +1,4 @@
+import { isUnlimitedStock } from "@/lib/stock-status";
 import { usdPrice } from "@/lib/price-format";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -83,7 +84,7 @@ export function BotProductMessage({ product }: { product: Product }) {
     {rows.length > 0 && <div className="mt-5"><ProductQuote>{rows.map((row, i) => <p key={i}>• <b>{row.label}:</b> {row.value}</p>)}</ProductQuote></div>}
     {p.delivery_time?.trim() && <p className="mt-5 flex items-center gap-1.5"><ButtonPremiumIcon setting="ui_icon_prod_delivery" fallback={ShieldCheck} /><span>Warranty: <b>{p.delivery_time}</b></span></p>}
     <div className="mt-5">
-      {(!manual || p.manual_stock_limited) && <p className="flex items-center gap-1.5"><ButtonPremiumIcon setting="ui_icon_prod_stock" fallback={Boxes} /><span>In Stock: <b>{Number(p.stock ?? 0)} available</b></span></p>}
+      {(!manual || p.manual_stock_limited) && <p className="flex items-center gap-1.5"><ButtonPremiumIcon setting="ui_icon_prod_stock" fallback={Boxes} /><span>In Stock: <b>{isUnlimitedStock(p.stock) ? "Unlimited" : `${Number(p.stock ?? 0)} available`}</b></span></p>}
       <p className="flex items-start gap-1.5 italic"><ButtonPremiumIcon setting={manual ? "ui_icon_prod_manual_note" : "ui_icon_prod_auto_note"} fallback={manual ? Clock : Zap} /><span>{manual ? "Delivery is done by an admin after payment confirmation." : "Delivery is automatic after payment confirmation."}</span></p>
     </div>
     {isPending && <p role="status" className="mt-2 text-xs text-tg-muted">Loading full details…</p>}

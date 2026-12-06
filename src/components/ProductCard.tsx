@@ -1,3 +1,4 @@
+import { stockCountText } from "@/lib/stock-status";
 import { Link } from "@tanstack/react-router";
 import { Bell, Eye, ShieldCheck, ShoppingCart } from "lucide-react";
 import { SmartImage } from "@/components/SmartImage";
@@ -116,7 +117,7 @@ export function ProductCard({
           )}
           {stockOnly ? stockLabel : deliveryText}
           {stockOnly && !soldOut && Number(product.stock) > 0 ? (
-            <span className="font-mono tabular-nums text-muted-foreground">· {product.stock}</span>
+            <span className="font-mono tabular-nums text-muted-foreground">· {stockCountText(product.stock)}</span>
           ) : null}
         </p>
 
