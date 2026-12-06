@@ -843,18 +843,36 @@
   --hairline: oklch(0.4 0.02 250);
 }
 
-/* Winter decoration is opt-in on the overview only, never on AdminShell. */
-.dashboard-winter {
+/* Winter decoration: AdminShell only (class admin-winter), never the shop or portals. */
+.admin-winter {
   position: relative;
   isolation: isolate;
+  --winter-flake-dim: oklch(0.95 0.02 225 / 0.35);
+  --winter-flake-mid: oklch(0.97 0.015 225 / 0.55);
+  --winter-flake-near: oklch(0.99 0.01 225 / 0.7);
+  --winter-flake-front: oklch(0.99 0.01 225 / 0.32);
+  --winter-glow: oklch(0.8 0.08 225 / 0.14);
 }
-.admin-light .dashboard-winter {
+.admin-light .admin-winter {
   --winter-flake: oklch(0.65 0.055 225 / 0.45);
+  --winter-flake-dim: oklch(0.62 0.06 230 / 0.3);
+  --winter-flake-mid: oklch(0.6 0.07 230 / 0.42);
+  --winter-flake-near: oklch(0.58 0.08 230 / 0.5);
+  --winter-flake-front: oklch(0.58 0.08 230 / 0.22);
+  --winter-glow: oklch(0.75 0.09 225 / 0.2);
 }
-.dashboard-winter :is(.admin-panel, .winter-edge) {
-  position: relative;
+@layer base {
+  .admin-winter main :where(
+    .admin-panel, .admin-order-card, .winter-edge,
+    :is(div, section, article, form, li, details)[class*="border"]:is([class*="rounded-xl"], [class*="rounded-2xl"])
+  ) {
+    position: relative;
+  }
 }
-.dashboard-winter :is(.admin-panel, .winter-edge)::before {
+.admin-winter main :is(
+  .admin-panel, .admin-order-card, .winter-edge,
+  :is(div, section, article, form, li, details)[class*="border"]:is([class*="rounded-xl"], [class*="rounded-2xl"])
+)::before {
   content: "";
   position: absolute;
   pointer-events: none;
@@ -868,7 +886,7 @@
   filter: drop-shadow(0 2px 1px var(--winter-shadow));
   clip-path: polygon(0 55%, 2% 36%, 8% 30%, 12% 8%, 18% 18%, 24% 35%, 35% 20%, 40% 3%, 48% 25%, 55% 18%, 65% 32%, 72% 10%, 80% 22%, 89% 12%, 96% 30%, 100% 45%, 100% 72%, 94% 86%, 85% 68%, 77% 88%, 65% 72%, 59% 100%, 48% 74%, 35% 88%, 26% 72%, 14% 91%, 6% 73%, 0 85%);
 }
-.dashboard-winter :is(.admin-panel, .winter-edge)::after {
+.admin-winter main :is(.admin-panel, .admin-order-card, .winter-edge)::after {
   content: "";
   position: absolute;
   pointer-events: none;
@@ -881,44 +899,113 @@
   clip-path: polygon(0 0, 100% 0, 90% 65%, 80% 20%, 60% 100%, 42% 20%, 24% 70%, 13% 20%);
   opacity: 0.85;
 }
-.dashboard-snowfall {
+/* Live-wallpaper snowfall: a viewport-sized sticky stage, so tall pages stay cheap. */
+.admin-snowfall {
   position: absolute;
-  inset: -16px -8px 0;
-  overflow: hidden;
+  inset: 0;
   pointer-events: none;
-  z-index: 2;
-  contain: paint;
+  z-index: -1;
 }
-.dashboard-snowflake {
+.admin-snowfall-front { z-index: 30; }
+.admin-snow-stage {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: hidden;
+  contain: strict;
+}
+.admin-snowfall-back .admin-snow-stage {
+  background: radial-gradient(120% 55% at 50% 0%, var(--winter-glow), transparent 70%);
+}
+.admin-snow-layer {
   position: absolute;
-  top: -20px;
-  width: 11px;
-  height: 11px;
-  color: var(--winter-flake);
-  stroke-width: 1.25;
-  animation: dashboard-snow-drift 19s linear infinite;
+  right: 0;
+  bottom: 0;
+  will-change: transform;
+  animation: admin-snow-fall linear infinite;
 }
-.dashboard-snowflake:nth-child(1) { left: 3%; animation-delay: -3s; }
-.dashboard-snowflake:nth-child(2) { left: 12%; animation-delay: -14s; animation-duration: 23s; }
-.dashboard-snowflake:nth-child(3) { left: 21%; animation-delay: -8s; width: 7px; height: 7px; }
-.dashboard-snowflake:nth-child(4) { left: 30%; animation-delay: -18s; animation-duration: 26s; }
-.dashboard-snowflake:nth-child(5) { left: 38%; animation-delay: -6s; }
-.dashboard-snowflake:nth-child(6) { left: 46%; animation-delay: -21s; animation-duration: 28s; width: 8px; height: 8px; }
-.dashboard-snowflake:nth-child(7) { left: 54%; animation-delay: -11s; animation-duration: 24s; }
-.dashboard-snowflake:nth-child(8) { left: 62%; animation-delay: -1s; }
-.dashboard-snowflake:nth-child(9) { left: 71%; animation-delay: -16s; animation-duration: 27s; }
-.dashboard-snowflake:nth-child(10) { left: 79%; animation-delay: -5s; width: 7px; height: 7px; }
-.dashboard-snowflake:nth-child(11) { left: 87%; animation-delay: -12s; animation-duration: 22s; }
-.dashboard-snowflake:nth-child(12) { left: 95%; animation-delay: -9s; animation-duration: 25s; }
-@keyframes dashboard-snow-drift {
-  from { transform: translate3d(-8px, -20px, 0) rotate(0deg); }
-  to { transform: translate3d(12px, 110vh, 0) rotate(150deg); }
+.admin-snow-far {
+  --snow-x: 220px; --snow-y: 880px;
+  background-size: 220px 220px;
+  animation-duration: 46s;
+  background-image:
+    radial-gradient(circle at 20px 30px, var(--winter-flake-dim) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 95px 70px, var(--winter-flake-dim) 0 1.2px, transparent 1.7999999999999998px),
+    radial-gradient(circle at 170px 20px, var(--winter-flake-dim) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 60px 150px, var(--winter-flake-dim) 0 1.3px, transparent 1.9px),
+    radial-gradient(circle at 140px 190px, var(--winter-flake-dim) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 200px 120px, var(--winter-flake-dim) 0 1.2px, transparent 1.7999999999999998px);
+}
+.admin-snow-mid {
+  --snow-x: 320px; --snow-y: 960px;
+  background-size: 320px 320px;
+  animation-duration: 30s;
+  background-image:
+    radial-gradient(circle at 40px 60px, var(--winter-flake-mid) 0 2px, transparent 2.6px),
+    radial-gradient(circle at 210px 40px, var(--winter-flake-mid) 0 1.8px, transparent 2.4px),
+    radial-gradient(circle at 120px 180px, var(--winter-flake-mid) 0 2.2px, transparent 2.8000000000000003px),
+    radial-gradient(circle at 280px 250px, var(--winter-flake-mid) 0 2px, transparent 2.6px),
+    radial-gradient(circle at 70px 290px, var(--winter-flake-mid) 0 1.7px, transparent 2.3px);
+}
+.admin-snow-near {
+  --snow-x: 480px; --snow-y: 1440px;
+  background-size: 480px 480px;
+  animation-duration: 24s;
+  background-image:
+    radial-gradient(circle at 80px 90px, var(--winter-flake-near) 0 3.2px, transparent 3.8000000000000003px),
+    radial-gradient(circle at 330px 210px, var(--winter-flake-near) 0 3.6px, transparent 4.2px),
+    radial-gradient(circle at 200px 400px, var(--winter-flake-near) 0 3px, transparent 3.6px),
+    radial-gradient(circle at 430px 60px, var(--winter-flake-near) 0 2.8px, transparent 3.4px);
+}
+.admin-snow-front {
+  --snow-x: 400px; --snow-y: 1400px;
+  background-size: 400px 700px;
+  animation-duration: 17s;
+  filter: blur(1px);
+  background-image:
+    radial-gradient(circle at 110px 160px, var(--winter-flake-front) 0 4px, transparent 4.6px),
+    radial-gradient(circle at 300px 520px, var(--winter-flake-front) 0 4.6px, transparent 5.199999999999999px),
+    radial-gradient(circle at 40px 620px, var(--winter-flake-front) 0 3.4px, transparent 4.0px);
+}
+.admin-snow-layer {
+  left: calc(var(--snow-x) * -1);
+  top: calc(var(--snow-y) * -1);
+}
+@keyframes admin-snow-fall {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(var(--snow-x), var(--snow-y), 0); }
+}
+.admin-snow-crystal {
+  position: absolute;
+  top: -24px;
+  width: 13px;
+  height: 13px;
+  color: var(--winter-flake-mid);
+  stroke-width: 1.25;
+  animation: admin-snow-crystal 21s linear infinite;
+}
+.admin-snow-crystal:nth-child(1) { left: 6%; animation-delay: -3s; }
+.admin-snow-crystal:nth-child(2) { left: 19%; animation-delay: -14s; animation-duration: 27s; width: 9px; height: 9px; }
+.admin-snow-crystal:nth-child(3) { left: 33%; animation-delay: -8s; animation-duration: 24s; width: 16px; height: 16px; }
+.admin-snow-crystal:nth-child(4) { left: 47%; animation-delay: -19s; animation-duration: 30s; }
+.admin-snow-crystal:nth-child(5) { left: 61%; animation-delay: -6s; width: 10px; height: 10px; }
+.admin-snow-crystal:nth-child(6) { left: 74%; animation-delay: -22s; animation-duration: 26s; width: 17px; height: 17px; }
+.admin-snow-crystal:nth-child(7) { left: 86%; animation-delay: -11s; animation-duration: 23s; }
+.admin-snow-crystal:nth-child(8) { left: 95%; animation-delay: -1s; animation-duration: 29s; width: 9px; height: 9px; }
+@keyframes admin-snow-crystal {
+  0% { transform: translate3d(-10px, -24px, 0) rotate(0deg); }
+  50% { transform: translate3d(26px, 55vh, 0) rotate(110deg); }
+  100% { transform: translate3d(4px, 112vh, 0) rotate(220deg); }
 }
 @media (max-width: 639px) {
-  .dashboard-snowflake:nth-child(even) { display: none; }
-  .dashboard-winter :is(.admin-panel, .winter-edge)::before { height: 14px; top: -6px; }
-  .dashboard-winter :is(.admin-panel, .winter-edge)::after { height: 9px; }
+  .admin-snow-crystal:nth-child(even), .admin-snow-near { display: none; }
+  .admin-winter main :is(
+    .admin-panel, .admin-order-card, .winter-edge,
+    :is(div, section, article, form, li, details)[class*="border"]:is([class*="rounded-xl"], [class*="rounded-2xl"])
+  )::before { height: 14px; top: -6px; }
+  .admin-winter main :is(.admin-panel, .admin-order-card, .winter-edge)::after { height: 9px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dashboard-snowfall { display: none; }
+  .admin-snow-layer { animation: none; }
+  .admin-snow-crystal { display: none; }
 }

@@ -10,7 +10,6 @@ import {
 } from "@/lib/admin.functions";
 import { AdminShell, AdminPanel, money } from "@/components/AdminShell";
 import { SupplierWalletCards } from "@/components/admin/SupplierWalletCards";
-import { DashboardSnowfall } from "@/components/admin/DashboardSnowfall";
 import { Button } from "@/components/ui/button";
 import {
   Plus,
@@ -140,8 +139,7 @@ function OverviewPage() {
         </Button>
       }
     >
-      <div className="dashboard-winter">
-      <DashboardSnowfall />
+      <div>
       <VisibilityAlertBanner />
 
       <div className="winter-edge flex flex-wrap items-center gap-x-10 gap-y-5 border-b border-border/70 pt-4 pb-7">

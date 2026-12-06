@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { SupplierBell } from "@/components/admin/SupplierBell";
 import { AdminThemeSelector } from "@/components/admin/AdminThemeSelector";
+import { AdminSnowfall } from "@/components/admin/AdminSnowfall";
 import { ProductListProgress } from "@/components/admin/ProductListProgress";
 import {
   ArrowLeft,
@@ -261,7 +262,8 @@ export function AdminShell({
 
 
       {/* Main column */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="admin-winter flex min-w-0 flex-1 flex-col">
+        <AdminSnowfall />
         <header className="flex flex-wrap items-center gap-3 border-b border-border/70 bg-sidebar px-4 py-3 lg:px-6">
           {isDashboard ? (
             <Button
