@@ -66,7 +66,7 @@ export async function buyAvailableNow(db: any, input: { adminId: string; product
     if (e instanceof WaitSaveFailed) throw new Error('Purchase needs reconciliation; do not buy again');
     if (e instanceof BuyRejected) { status = 'rejected'; message = e.message; }
   }
-  // If saving fails the batch stays unresolved, which blocks any repeat purchase of this product.
+  // Uncertain saves block new purchases; confirmed waiting batches allow separate orders, never replay this one.
   const { error: saveError } = await db.rpc('finish_supplier_buy_batch', { p_batch: batch, p_status: status, p_items: items, p_supplier_order: supplierOrder, p_message: message });
   if (saveError) throw new Error('Purchase needs reconciliation; do not buy again');
   // A refused instant purchase is finished: it must not wait and buy later on its own.

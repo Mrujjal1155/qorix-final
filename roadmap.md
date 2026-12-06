@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Allow separate Buy available purchases of the same manual product after provider-confirmed acceptance; use Waiting delivery, preserve per-order claims and uncertain/submitted cross-order blocking.
+- [ ] Verify repeated manual purchases in the signed-in admin after separately approved publication/spending; external unmanaged authentication prevents sandbox sign-in, no real purchase authorized.
+
 - [x] Allow sold-out supplier watches from 1 piece with one required quantity and two optional descending fallbacks; shared input/server/SQL validation accepts 1–3 choices and completion uses the final configured choice. Provider minimums, single-success claims and existing orders preserved; 85 rule/SQL/adapter regressions pass and preview build OK. No real orders or publication.
 - [ ] Verify signed-in 1-piece watch save and real stock-arrival purchase; external unmanaged authentication prevents sandbox sign-in, and real spending/publication need separate permission.
 

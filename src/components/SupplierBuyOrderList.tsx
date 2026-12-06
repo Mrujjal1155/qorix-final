@@ -42,6 +42,7 @@ const statusStyles = {
   completed: { label: 'Completed', icon: Check, badge: 'border-success bg-success text-success-foreground', surface: 'border-l-success bg-success/5 hover:bg-success/10' },
   cancelled: { label: 'Cancelled', icon: X, badge: 'border-destructive bg-destructive text-destructive-foreground', surface: 'border-l-destructive bg-destructive/5 hover:bg-destructive/10' },
   purchasing: { label: 'Purchasing', icon: Clock3, badge: 'border-buy-waiting bg-buy-waiting text-buy-waiting-foreground', surface: 'border-l-buy-waiting bg-buy-waiting/5 hover:bg-buy-waiting/10' },
+  waiting: { label: 'Waiting delivery', icon: Clock3, badge: 'border-buy-waiting bg-buy-waiting text-buy-waiting-foreground', surface: 'border-l-buy-waiting bg-buy-waiting/5 hover:bg-buy-waiting/10' },
   review: { label: 'Review', icon: AlertCircle, badge: 'border-warning bg-warning text-warning-foreground', surface: 'border-l-warning bg-warning/5 hover:bg-warning/10' },
 };
 
