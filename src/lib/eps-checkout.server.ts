@@ -105,7 +105,7 @@ export async function createEpsCheckout(data: { product_id: string; quantity: nu
 
     await supabaseAdmin
       .from("orders")
-      .update({ meta: { gateway: "eps", bdt: amountBdt, rate: cfg.rate, phone: data.customer_phone, eps_init_id: created.transactionId } } as any)
+      .update({ meta: { gateway: "eps", bdt: amountBdt, rate: cfg.rate, phone: data.customer_phone, eps_init_id: created.transactionId, ...(buyerInputs ? { customer_inputs: buyerInputs } : {}) } } as any)
       .eq("id", order.id);
 
     return { url: created.url, order_no: order.order_no as number, amount_bdt: amountBdt };

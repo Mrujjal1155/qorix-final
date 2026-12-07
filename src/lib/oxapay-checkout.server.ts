@@ -83,7 +83,7 @@ export async function createOxapayCheckout(data: { product_id: string; quantity:
     }
     await db
       .from("orders")
-      .update({ txid: `OXA-${created.trackId}`, meta: { gateway: "oxapay", oxapay_track_id: created.trackId } })
+      .update({ txid: `OXA-${created.trackId}`, meta: { gateway: "oxapay", oxapay_track_id: created.trackId, ...(buyerInputs ? { customer_inputs: buyerInputs } : {}) } })
       .eq("id", order.id);
     return { url: created.url, order_no: order.order_no as number };
 }

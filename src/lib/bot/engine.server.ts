@@ -1,4 +1,5 @@
 import { priceFixed, usdPrice } from "@/lib/price-format";
+import { gatewayCheckoutSnapshot } from "@/lib/bot/checkout-snapshot";
 import { notifyChatId, notifyRoute, type NotifyKind, legacySwitchOn, notifyMatrixActive } from "@/lib/telegram-notify-routes";
 import { referralMode, referralCallbackAllowed } from "@/lib/referral-mode";
 import { parseJoinChannels, requiredJoinChannels, type JoinChannel } from "@/lib/bot/join-gate";
@@ -6398,7 +6399,10 @@ async function createAwaitingOrders(chatId: number, meta: CoMeta, depositId: str
     delivery_type: l.product.delivery_type,
     coupon_code: meta.coupon?.code ?? null,
     discount: Math.round(share * 100) / 100,
-    meta: { deposit_id: depositId, gateway, awaiting_payment: true },
+    meta: {
+      deposit_id: depositId, gateway, awaiting_payment: true,
+      ...(meta.customer_inputs?.[l.product.id] ? { customer_inputs: meta.customer_inputs[l.product.id] } : {}),
+    },
   }));
   const { data } = await db.from("orders").insert(rows).select("id,order_no");
   return (data ?? []) as any[];
@@ -7457,7 +7461,7 @@ async function handleCallback(cq: any) {
         await edit(`⚠️ <b>Out of stock</b>\n${stockProblems.join("\n")}\nNothing was charged.`, [[{ text: "⬅️ Back", callback_data: "copay" }]]);
         return;
       }
-      const r = await startStarsPayment(chatId, total, { items: meta.items, coupon: meta.coupon ?? null, summary: meta.summary ?? "", total });
+      const r = await startStarsPayment(chatId, total, gatewayCheckoutSnapshot(meta, total));
       if ("error" in r) { await edit(`❌ ${escapeHtml(r.error)}`, [[{ text: "⬅️ Back", callback_data: "copay" }]]); return; }
       const orders = await createAwaitingOrders(chatId, meta, String(r.row.id), "stars");
       await edit(awaitingOrderNote(orders) + `\n⭐ Pay <b>${r.stars} Stars</b> with the invoice below. Delivery is automatic after payment.`, [[{ text: "⬅️ Back", callback_data: "copay" }]]);
@@ -7485,12 +7489,7 @@ async function handleCallback(cq: any) {
 
     if (method === "eps_mfs" || method === "eps_card") {
       const channel: EpsChannel = method === "eps_card" ? "card" : "mfs";
-      const er = await startEpsDeposit(chatId, channel, total, {
-        items: meta.items,
-        coupon: meta.coupon ?? null,
-        summary: meta.summary ?? "",
-        total,
-      });
+      const er = await startEpsDeposit(chatId, channel, total, gatewayCheckoutSnapshot(meta, total));
       if ("error" in er && er.error) {
         await edit(`❌ ${escapeHtml(er.error)}`, [[{ text: "⬅️ Back", callback_data: "copay" }]]);
         return;
@@ -7510,12 +7509,7 @@ async function handleCallback(cq: any) {
     const kind = method === "chain_trc20" || method === "chain_bep20" ? method : method === "bybit" ? "bybit" : method === "payid" ? "payid" : "crypto";
 
     const network = method === "payid" ? undefined : method;
-    const r = await startBinanceDeposit(chatId, kind as any, total, network, {
-      items: meta.items,
-      coupon: meta.coupon ?? null,
-      summary: meta.summary ?? "",
-      total,
-    });
+    const r = await startBinanceDeposit(chatId, kind as any, total, network, gatewayCheckoutSnapshot(meta, total));
     if ("error" in r && r.error) {
       await edit(`❌ ${escapeHtml(r.error)}`, [[{ text: "⬅️ Back", callback_data: "copay" }]]);
       return;
