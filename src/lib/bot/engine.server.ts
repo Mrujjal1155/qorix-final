@@ -1786,10 +1786,6 @@ async function shopView(page: number, chatId?: number) {
     const navStyle = btnColor(settings, "nav");
     if (flash.length)
       kb.push([styled(uiBtn(settings, "shop_flash", "flash", `(${flash.length})`), btnColor(settings, "flash"))]);
-    // Admin-picked Reseller Vault (sold-out picks still count; hidden/off products never do).
-    const vaultCount = selectTopProducts(await productsWithStock(true), parseTopProductIds(settings[TELEGRAM_VAULT_PRODUCTS_KEY])).length;
-    if (vaultCount)
-      kb.push([styled(uiBtn(settings, "shop_vault", "vault", `(${vaultCount})`), btnColor(settings, "flash"))]);
     // Admin-chosen top categories: two big buttons per row. Unset → legacy Gemini/Lovable/Muse.
     const savedTop = settings[TELEGRAM_TOP_CATEGORIES_KEY];
     const featured: any[] = savedTop != null
@@ -1830,7 +1826,7 @@ async function shopView(page: number, chatId?: number) {
         `p:${p.id}`), prodRowStyle(p, prodStyle))]);
     }
     // Reserved: flash 1 + next 1 + prev 1 + all 1 + refresh 1 + cart/back 2.
-    const paged = paginateRows(rows, 7 + kb.length - (flash.length ? 1 : 0) - (vaultCount ? 1 : 0), page);
+    const paged = paginateRows(rows, 7 + kb.length - (flash.length ? 1 : 0), page);
     kb.push(...paged.rows);
     const catPage = paged.page;
     const catPages = paged.pages;
