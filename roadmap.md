@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Add an admin-only Redeem code sent marker in order cards and table, requiring nonempty redeem/invite input plus a supplier-confirmed waiting reference or completed delivery; do not expose codes or change purchases/payments.
+- [ ] Verify the marker on real signed-in admin orders; external unmanaged authentication prevents sandbox sign-in. Publication requires separate permission.
+
 - [x] Add dashboard-only snow caps, icicles and light snowfall across all admin themes, preserving controls, colours, section order and reduced-motion preferences.
 - [ ] Verify winter decoration on the owner's signed-in dashboard; user-managed authentication prevents sandbox sign-in. Publication requires separate permission.
 

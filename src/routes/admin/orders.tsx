@@ -16,6 +16,7 @@ import { AdminShell, money } from "@/components/AdminShell";
 import { orderCode, normalizeOrderQuery } from "@/lib/order-code";
 import { DEFAULT_ORDER_TIMEZONE } from "@/lib/order-time";
 import { canRetryInhouseOrder } from "@/lib/order-retry";
+import { RedeemCodeSentBadge } from "@/components/admin/RedeemCodeSentBadge";
 import { resellerBadgeStyle, supplierBadgeStyle } from "@/lib/supplier-colors";
 import { cn } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
@@ -30,9 +31,9 @@ import { toast } from "sonner";
 export const Route = createFileRoute("/admin/orders")({
   head: () => ({
     meta: [
-      { title: "Orders — Shop Bot Admin" },
+      { title: "Orders — QORIX Admin" },
       { name: "description", content: "Review Telegram shop orders, deliver manual products and update order status." },
-      { property: "og:title", content: "Orders — Shop Bot Admin" },
+      { property: "og:title", content: "Orders — QORIX Admin" },
       { property: "og:description", content: "Order management and manual delivery for your Telegram bot store." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -496,6 +497,7 @@ function OrdersPage() {
                           {o.meta?.supplier_order_id && (
                             <div className="mt-1 break-all font-mono text-foreground">Supplier order: {String(o.meta.supplier_order_id)}</div>
                           )}
+                          <RedeemCodeSentBadge order={o} />
                         </div>
                       ) : (
                         <span className="text-xs text-muted-foreground">Own stock</span>
@@ -971,6 +973,7 @@ function OrderCard({
                 {o.meta?.supplier_order_id && (
                   <div className="mt-1 break-all font-mono">Supplier order: {String(o.meta.supplier_order_id)}</div>
                 )}
+                <RedeemCodeSentBadge order={o} />
               </>
             ) : (
               <span className="text-muted-foreground">Own stock</span>
