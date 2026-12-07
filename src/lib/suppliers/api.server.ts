@@ -1,6 +1,7 @@
 // Server-only client for reseller supplier APIs (Qamify-compatible).
 // Never expose supplier names/branding to end users — this is internal only.
 import { isInsightStore, insightBalance, insightProducts, insightOrder } from "./insight.server";
+import { isDanteHub, danteBalance, danteProducts, danteOrder, danteOrderStatus } from "./dantehub.server";
 import { supplierOrderState, supplierOrderWaiting } from "./customer-inputs";
 
 export type SupplierRow = {
@@ -617,7 +618,8 @@ function isTechSellPro(s: SupplierRow) {
 
 /** True when the supplier documents that a repeated request ID returns the original order and never charges again. */
 export function supplierReplaysRequestId(s: SupplierRow): boolean {
-  return isTechSellPro(s);
+  // Dantehub returns the original order for a repeated `ref` (duplicate: true).
+  return isTechSellPro(s) || isDanteHub(s);
 }
 
 /** Routeis documents GET /orders?externalOrderId=... for lost responses. */
@@ -790,6 +792,10 @@ async function callAny(
 }
 
 export async function supplierPing(s: SupplierRow) {
+  if (isDanteHub(s)) {
+    await danteBalance(s);
+    return { ok: true as const, status: "active" };
+  }
   if (isInsightStore(s)) {
     await insightBalance(s);
     return { ok: true as const, status: "active" };
@@ -864,6 +870,7 @@ export async function supplierDeleteWebhook(s: SupplierRow, endpointId: string) 
 
 export async function supplierBalance(s: SupplierRow) {
   if (isInsightStore(s)) return insightBalance(s);
+  if (isDanteHub(s)) return danteBalance(s);
   if (isTechSellPro(s)) {
     const j = await call(s, actionPath("balance"));
     return { balance: Number(j?.balance ?? 0) || 0, currency: String(j?.currency ?? "INR") };
@@ -899,6 +906,7 @@ export async function supplierBalance(s: SupplierRow) {
 
 export async function supplierProducts(s: SupplierRow): Promise<SupplierProduct[]> {
   if (isInsightStore(s)) return insightProducts(s);
+  if (isDanteHub(s)) return danteProducts(s);
   if (isTechSellPro(s)) {
     const inrPerUsd = Number(s.cost_conversion_rate);
     if (!Number.isFinite(inrPerUsd) || inrPerUsd <= 0) {
@@ -1196,6 +1204,10 @@ export async function supplierOrder(
   opts: { customerEmail?: string | null; customerInputs?: Record<string, string> | null; oneShot?: boolean } = {},
 ): Promise<{ code: string | null; items: string[]; pending?: boolean }> {
   if (isInsightStore(s)) return insightOrder(s, externalId, qty, idempotencyKey, opts.oneShot === true);
+  if (isDanteHub(s)) {
+    const placed = await danteOrder(s, externalId, qty, idempotencyKey, opts.oneShot === true);
+    return { ...placed, items: splitBulkDelivery(placed.items, qty) };
+  }
   // Buy watches never probe alternate hosts/auth or submit replacement purchases.
   const orderCall = (supplier: SupplierRow, path: string, init: { method?: string; body?: any; headers?: Record<string, string> } = {}) =>
     call(supplier, path, { ...init, ...(opts.oneShot ? { oneShot: true } : {}) });
@@ -1438,6 +1450,10 @@ export async function supplierOrder(
  * Used to finish orders that were paid and queued for delivery on the supplier side.
  */
 export async function supplierOrderStatus(s: SupplierRow, code: string) {
+  if (isDanteHub(s)) {
+    const { qty, ...read } = await danteOrderStatus(s, code);
+    return { ...read, items: qty > 0 ? splitBulkDelivery(read.items, qty) : read.items, instructions: null };
+  }
   if (isActionDialect(s) || isCanboso(s) || isTechSellPro(s) || isInsightStore(s)) throw new Error("Order status lookup is unavailable for this supplier");
   const detail = await call(s, `/v1/orders/${encodeURIComponent(code)}`, { oneShot: true });
   const order = (detail?.order ?? detail?.data?.order ?? detail?.data ?? detail) as any;
@@ -1640,7 +1656,7 @@ export type SupplierAnnouncement = {
 /** Candidate announcement endpoints per API dialect. */
 function announcementPaths(s: SupplierRow): string[] {
   if (isCanboso(s)) return ["/api/v2/telegram-buyer/announcements"];
-  if (isRouteis(s) || isTechSellPro(s)) return [];
+  if (isRouteis(s) || isTechSellPro(s) || isDanteHub(s)) return [];
   if (isPrimeLabs(s)) return [];
   if (isActionDialect(s)) return [actionPath("announcements"), actionPath("notices")];
   return ["/v1/announcements", "/api/announcements"];
