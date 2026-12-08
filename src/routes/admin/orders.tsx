@@ -534,11 +534,15 @@ function OrdersPage() {
                         <pre className="mt-1 max-w-xs overflow-x-auto rounded border border-border bg-background p-2 text-xs">{o.meta.manual_input.join("\n")}</pre>
                       )}
                       {o.delivered_content && <DeliveryToggle content={o.delivered_content} narrow />}
-                      {o.status !== "completed" && o.meta?.supplier_error && (
+                      {o.status !== "completed" && o.meta?.supplier_pending ? (
+                        <div className="mt-1 max-w-xs rounded border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
+                          <span className="font-semibold">Pending:</span> waiting for the supplier to deliver
+                        </div>
+                      ) : o.status !== "completed" && o.meta?.supplier_error ? (
                         <div className="mt-1 max-w-xs rounded border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
                           <span className="font-semibold">Supplier failed:</span> {String(o.meta.supplier_error)}
                         </div>
-                      )}
+                      ) : null}
                     </td>
                     <td>{o.quantity}</td>
                     <td>{money(o.total)}</td>
@@ -987,11 +991,15 @@ function OrderCard({
           </pre>
         )}
 
-        {o.status !== "completed" && o.meta?.supplier_error && (
+        {o.status !== "completed" && o.meta?.supplier_pending ? (
+          <div className="rounded-lg border border-border bg-muted/40 p-2.5 text-xs text-muted-foreground">
+            <span className="font-semibold">Pending:</span> waiting for the supplier to deliver
+          </div>
+        ) : o.status !== "completed" && o.meta?.supplier_error ? (
           <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive">
             <span className="font-semibold">Supplier failed:</span> {String(o.meta.supplier_error)}
           </div>
-        )}
+        ) : null}
 
         {o.delivered_content && <DeliveryToggle content={o.delivered_content} />}
       </div>
