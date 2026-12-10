@@ -1,0 +1,62 @@
+name: Deploy to VPS
+
+# Push করলেই VPS-এ নতুন কোড উঠে যায়, আর প্রতি রাতে ডাটাবেস ব্যাকআপ হয়।
+#
+# GitHub repo-র Settings -> Secrets and variables -> Actions-এ লাগবে:
+#   VPS_HOST       VPS-এর IP বা hostname
+#   VPS_USER       SSH user (sudo করতে পারবে এমন)
+#   VPS_SSH_KEY    সেই user-এর private key (ssh-keygen -t ed25519)
+#   VPS_APP_PATH   repo-র পথ, যেমন /opt/qorix
+#   VPS_SUDO_PASS  (ঐচ্ছিক) sudo password, যদি sudo -n কাজ না করে
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # প্রতি রাতে ০০:০০ (Dhaka সময়) ব্যাকআপ
+    - cron: "30 18 * * *"
+
+jobs:
+  deploy:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Pull, migrate, rebuild, restart, check
+        run: |
+          ssh "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" bash -s <<'REMOTE'
+            set -euo pipefail
+            cd "${VPS_APP_PATH:-/opt/qorix}"
+            git pull --ff-only
+            bash deploy/vps/scripts/deploy.sh
+          REMOTE
+        env:
+          VPS_APP_PATH: ${{ secrets.VPS_APP_PATH }}
+
+  nightly-backup:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Backup database and uploads
+        run: |
+          ssh "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" bash -s <<'REMOTE'
+            set -euo pipefail
+            cd "${VPS_APP_PATH:-/opt/qorix}"
+            bash deploy/vps/scripts/backup.sh
+          REMOTE
+        env:
+          VPS_APP_PATH: ${{ secrets.VPS_APP_PATH }}

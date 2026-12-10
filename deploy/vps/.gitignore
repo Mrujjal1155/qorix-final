@@ -1,0 +1,10 @@
+# এই ফোল্ডারের গোপন আর ভারী জিনিস কভিন থেকে দুরে থাকবো।
+.env
+.env.*
+!.env.app.example
+!.env.supabase.example
+supabase/
+backups/
+*.dump
+*.dump.gz
+*.tgz

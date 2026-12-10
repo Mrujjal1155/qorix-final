@@ -1,0 +1,25 @@
+name: Deploy to VPS (qorixlab.com)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
+      - name: Pull, migrate, rebuild, restart, check
+        run: |
+          ssh "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" bash -s <<REMOTE
+            set -euo pipefail
+            cd /opt/qorixlab/app
+            git pull --ff-only
+            bash deploy/vps/scripts/deploy.sh
+          REMOTE

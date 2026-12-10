@@ -1,0 +1,56 @@
+# Supabase stack override — keeps every port on the loopback interface.
+#
+# The official compose publishes Kong on 8000 and the pooler on 5432/6543 on
+# ALL interfaces. Here they are bound to 127.0.0.1 only, so the only thing that
+# can reach them is nginx running on this same server. Nothing from the
+# internet can.
+#
+# Used by every script in this folder, e.g.:
+#   docker compose -f supabase/docker-compose.yml -f supabase-override.yml \
+#                  --env-file supabase/.env up -d
+#
+# The !override tag needs docker compose >= 2.24 (bootstrap.sh checks this).
+#
+# Container names: the official compose hard-codes names like "supabase-db",
+# which are already taken by the ResellCore stack on this server, so every
+# service here gets a qorixlab- name instead. Inter-service traffic uses
+# compose service-name DNS, not container names, so this is safe.
+
+services:
+  kong:
+    container_name: qorixlab-kong
+    ports: !override
+      - "127.0.0.1:8001:8000"
+
+  supavisor:
+    container_name: qorixlab-pooler
+    ports: !override
+      - "127.0.0.1:5433:5432"
+      - "127.0.0.1:6544:6543"
+
+  studio:
+    container_name: qorixlab-studio
+
+  auth:
+    container_name: qorixlab-auth
+
+  rest:
+    container_name: qorixlab-rest
+
+  realtime:
+    container_name: qorixlab-realtime
+
+  storage:
+    container_name: qorixlab-storage
+
+  imgproxy:
+    container_name: qorixlab-imgproxy
+
+  meta:
+    container_name: qorixlab-meta
+
+  functions:
+    container_name: qorixlab-edge-functions
+
+  db:
+    container_name: qorixlab-db

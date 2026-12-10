@@ -1,0 +1,65 @@
+# Qorix app + background job worker.
+#
+# Lives at:  <repo>/deploy/vps/docker-compose.yml
+# Run from:  <repo>/deploy/vps/
+#
+#   docker compose up -d --build       # build + start
+#   docker compose logs -f qorix       # watch the app
+#
+# The Supabase stack is a separate compose project in ./supabase/.
+# This file joins that project's network so the app can reach Kong and the
+# database without ever publishing them on the public interface.
+
+name: qorixlab
+
+services:
+  qorix:
+    build:
+      context: ../..
+      dockerfile: deploy/vps/Dockerfile
+      args:
+        SITE_URL: ${SITE_URL}
+        SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
+        SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
+    image: qorixlab-app:latest
+    restart: unless-stopped
+    env_file: .env
+    # Loopback only: nginx on the host is the only thing that talks to this.
+    ports:
+      - "127.0.0.1:3001:3000"
+    networks:
+      - default
+      - supabase
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  # Runs the jobs Cloudflare's `scheduled()` trigger used to run:
+  # supplier sync + buy watch every 15s, the full job list every 60s.
+  cron:
+    image: curlimages/curl:8.10.1
+    restart: unless-stopped
+    env_file: .env
+    networks:
+      - default
+    volumes:
+      - ./cron/cron-loop.sh:/cron-loop.sh:ro
+    entrypoint: ["/bin/sh", "/cron-loop.sh"]
+    depends_on:
+      qorix:
+        condition: service_healthy
+
+networks:
+  # Created by the Supabase stack (COMPOSE_PROJECT_NAME=qorixlab-supabase in its .env).
+  supabase:
+    external: true
+    name: qorixlab-supabase_default
