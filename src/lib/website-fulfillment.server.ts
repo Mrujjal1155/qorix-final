@@ -9,7 +9,12 @@ export async function fulfillWebsiteOrder(orderId: string): Promise<{ ok: boolea
   if (!websiteFulfillmentEligible(order)) return { ok: false, reason: 'Confirm payment before delivery.' };
   const { data: claim, error: claimError } = await db.rpc('claim_website_fulfillment', { _order_id: orderId });
   if (claimError || !claim || typeof claim !== 'object' || Array.isArray(claim)) return { ok: false, reason: 'Delivery claim unavailable.' };
-  if (claim['status'] === 'manual') return { ok: true };
+  if (claim['status'] === 'manual') {
+    // Paid manual order: tell the groups it was received; the delivered card follows on completion.
+    const { enqueueProcessingPost } = await import('@/lib/live-update.server');
+    await enqueueProcessingPost(orderId);
+    return { ok: true };
+  }
   if (claim['status'] === 'inhouse') {
     const { retryInhouseDelivery } = await import('@/lib/inhouse-retry.server');
     return retryInhouseDelivery(orderId);

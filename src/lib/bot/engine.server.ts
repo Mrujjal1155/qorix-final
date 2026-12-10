@@ -3542,6 +3542,11 @@ async function orderSaleCard(orderId: string, queuedDelivery: boolean, processin
     // Website completions are delivered by the DB-triggered live event queue,
     // not by each fulfil/retry callback (which could repeat or miss a post).
     if (o.source === "website" && !queuedDelivery) return { ok: true, queued: true };
+    // An order that posted a "processing" card gets its delivered card from the queue (both groups, once).
+    if (!queuedDelivery) {
+      const { hasProcessingPost } = await import("@/lib/live-update.server");
+      if (await hasProcessingPost(orderId)) return { ok: true, queued: true };
+    }
     const src: SaleSource =
       o.source === "api_bot" ? "api_bot" : o.source === "api_website" ? "api_website"
         : o.source === "telegram" || o.source === "bot" ? "bot" : "website";
@@ -6833,9 +6838,13 @@ async function fulfillCheckout(
           : undefined,
       );
     }
-    // A paid order waiting at the supplier gets the queued "processing" card instead;
+    // A paid order not delivered yet (supplier wait or manual) gets the queued "processing" card instead;
     // its delivered card follows when the supplier completes it.
-    if (!waitingSaved) await announcePurchase(user, p, l.qty);
+    if (status === "completed") await announcePurchase(user, p, l.qty);
+    else if (!waitingSaved && order?.id) {
+      const { enqueueProcessingPost } = await import("@/lib/live-update.server");
+      await enqueueProcessingPost(String(order.id));
+    }
   }
 
   // Referral commission is awarded by the database (referral_award) the moment an

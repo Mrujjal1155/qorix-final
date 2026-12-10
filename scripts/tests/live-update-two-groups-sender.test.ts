@@ -32,6 +32,8 @@ mock.module("@/lib/telegram.server", () => ({ sendAlertMessage: async (chat: str
 } }));
 mock.module("@/lib/bot/engine.server", () => ({ announceOrderSale: async (id: string, queued: boolean) => {
   sends.push({chat:general,id,queued}); return failures[general] ?? {ok:true};
+}, announceOrderProcessing: async (id: string) => {
+  sends.push({chat:general,id,processing:true}); return failures[general] ?? {ok:true};
 } }));
 const { drainLiveUpdates } = await import("../../src/lib/live-update.server");
 beforeEach(() => { rows = [makeEvent()]; sends = []; failures = {}; receiptFailure = false; });
@@ -83,4 +85,27 @@ test("one tick uses at most six destination sends and leaves untouched events pe
   rows = [1,2,3,4].map((n) => makeEvent("topup",`e${n}`));
   expect(await drainLiveUpdates()).toEqual({sent:3}); expect(sends).toHaveLength(6);
   expect(rows[3]?.status).toBe("pending"); expect(rows[3]?.attempts).toBe(0);
+});
+const processingEvent = (status = "pending") => ({ ...makeEvent("purchase", "p1"), ref: `processing:${orderId}`, status, created_at: "2026-11-21T15:08:00Z", payload: { uid: "2808123968", name: "Customer", source: "telegram", product: "Product", qty: 1, method: "wallet", processing: true } });
+test("an order waiting for delivery posts one processing card to both groups without claiming delivery", async () => {
+  rows = [processingEvent()];
+  await drainLiveUpdates();
+  expect(sends[0]).toEqual({chat:general,id:orderId,processing:true});
+  expect(sends[1]?.chat).toBe(live);
+  expect(sends[1]?.text).toContain("Order Received!");
+  expect(sends[1]?.text).not.toContain("delivered");
+  await drainLiveUpdates(); expect(sends).toHaveLength(2);
+});
+test("a bot or reseller order that posted a processing card gets its delivered card in both groups once", async () => {
+  rows = [processingEvent("sent"), { ...makeEvent("purchase"), general_enabled: false }];
+  await drainLiveUpdates();
+  expect(sends[0]).toEqual({chat:general,id:orderId,queued:true});
+  expect(sends[1]?.chat).toBe(live);
+  expect(sends[1]?.text).toContain("Successfully delivered");
+  await drainLiveUpdates(); expect(sends).toHaveLength(2);
+});
+test("an instantly delivered bot order keeps its single live-group card from the queue", async () => {
+  rows = [{ ...makeEvent("purchase"), general_enabled: false }];
+  await drainLiveUpdates();
+  expect(sends.map((s) => s.chat)).toEqual([live]);
 });

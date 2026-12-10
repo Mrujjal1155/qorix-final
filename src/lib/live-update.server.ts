@@ -52,15 +52,11 @@ export async function enqueueProcessingPost(orderId: string) {
   }
 }
 
-/** Let the delivered card of a supplier-completed bot/reseller order reach General Chat too (once, via the queue). */
-export async function enableGeneralPurchasePost(orderId: string) {
-  try {
-    const db = await adminDb();
-    await db.from("live_update_events").update({ general_enabled: true })
-      .eq("ref", `order:${orderId}`).eq("general_sent", false).eq("status", "pending");
-  } catch (e) {
-    console.error("[live general post]", orderId, e);
-  }
+/** True when this order already posted a "processing" card, so its delivered card belongs to the queue too. */
+export async function hasProcessingPost(orderId: string): Promise<boolean> {
+  const db = await adminDb();
+  const { data } = await db.from("live_update_events").select("id").eq("ref", `processing:${orderId}`).limit(1);
+  return Boolean(data?.length);
 }
 
 // Resolve by order/product IDs, never product name: same-name products can
@@ -101,6 +97,14 @@ export async function drainLiveUpdates(limit = 20) {
     .order("created_at", { ascending: true })
     .limit(limit);
   if (!rows?.length) return { sent: 0 };
+  // An order announced as "processing" in both groups gets its delivered card in
+  // both groups too, whichever path completed it (supplier, admin or retry).
+  const late = (rows as any[]).filter((r) => r.kind === "purchase" && !r.general_enabled && String(r.ref).startsWith("order:"));
+  if (late.length) {
+    const { data: waited } = await db.from("live_update_events").select("ref").in("ref", late.map((r) => `processing:${liveOrderId(r.ref)}`));
+    const ids = new Set(((waited ?? []) as any[]).filter((w) => String(w.ref).startsWith("processing:")).map((w) => liveOrderId(w.ref)));
+    for (const r of late) if (ids.has(liveOrderId(r.ref))) r.general_enabled = true;
+  }
   const purchaseIcons = await loadPurchaseIcons(db, rows.filter((r: any) => liveDestinations(r, map).live));
   const { sendAlertMessage } = await import("@/lib/telegram.server");
   let sent = 0;

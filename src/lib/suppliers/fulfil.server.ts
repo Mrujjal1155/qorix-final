@@ -139,13 +139,6 @@ export async function announceSupplierDelivery(order: any, items: string[], cont
     await announceOrderSale(String(order.id));
     const { sendWebsiteOrderDelivery } = await import("@/lib/website-order-delivery.server");
     await sendWebsiteOrderDelivery(String(order.id)).catch(() => false);
-  } else {
-    // Bot and reseller orders that waited at the supplier never got their
-    // General Chat card at checkout; the queue posts it once now.
-    try {
-      const { enableGeneralPurchasePost } = await import("@/lib/live-update.server");
-      await enableGeneralPurchasePost(String(order.id));
-    } catch { /* group notice is best effort */ }
   }
 
   // The purchase is already paid for and stored — a Telegram hiccup must not

@@ -6,8 +6,13 @@ export async function deliverWebsiteWalletOrder(orderId: string) {
   const { data: order } = await db.from("orders").select("*").eq("id", orderId).maybeSingle();
   if (!order || order.payment_method !== "wallet" || !(order.meta as any)?.paid) return;
   const { data: product } = await db.from("products").select("*").eq("id", order.product_id ?? "").maybeSingle();
-  if (!product || product.delivery_type === "manual") return;
   if (order.status === "completed") return;
+  if (!product) return;
+  if (product.delivery_type === "manual") {
+    const { enqueueProcessingPost } = await import("@/lib/live-update.server");
+    await enqueueProcessingPost(orderId);
+    return;
+  }
   if (!product.supplier_id || !product.supplier_external_id) return;
   // Conditional status claim is durable. An interrupted/uncertain attempt remains for admin review.
   const { data: claimed } = await db.from("orders").update({ meta: { ...((order.meta as any) ?? {}), wallet_supplier_attempt: true } })

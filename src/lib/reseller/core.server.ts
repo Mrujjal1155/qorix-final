@@ -596,6 +596,10 @@ export async function purchase(
       const { markSupplierPending } = await import("@/lib/suppliers/pending.server");
       await markSupplierPending(reserved.id, supplierWaiting.supplierId, supplierWaiting.code).catch((e) => console.error("reseller pending mark failed", reserved.id, e));
     }
+    {
+      const { enqueueProcessingPost } = await import("@/lib/live-update.server");
+      await enqueueProcessingPost(String(reserved.id));
+    }
     const waitingNote = Boolean(supplierWaiting);
     const notify = waitingNote ? Promise.resolve() : (async () => {
       const { notifyAdmins } = await import("@/lib/bot/engine.server");
@@ -638,6 +642,10 @@ export async function purchase(
     })().catch(() => {});
     const { backgroundWaitUntil } = await import("@/lib/bg.server");
     if (!backgroundWaitUntil(post)) await post;
+  } else if (order.status === "pending") {
+    // Manual product: paid and waiting for delivery.
+    const { enqueueProcessingPost } = await import("@/lib/live-update.server");
+    await enqueueProcessingPost(String(reserved.id));
   }
 
 
