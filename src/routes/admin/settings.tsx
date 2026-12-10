@@ -19,6 +19,7 @@ import { HeroItemsCard } from "@/components/HeroItemsCard";
 import { SettingsHub, type HubSection } from "@/components/SettingsHub";
 import { Bot, Wallet, SlidersHorizontal, Smile, Images, Megaphone, Smartphone, Mail, MailOpen, Gift, Coins, Network, ShieldCheck, BellRing } from "lucide-react";
 import { JoinGateCard } from "@/components/JoinGateCard";
+import { AdminSecurityCard } from "@/components/admin/AdminSecurityCard";
 import { ReferralRewardsSettings } from "@/components/ReferralRewardsSettings";
 import { saveReferralSwitch } from "@/lib/referral-rewards.functions";
 import { referralMode } from "@/lib/referral-mode";
@@ -932,6 +933,10 @@ function SettingsPage() {
 
 
   const sections: HubSection[] = [
+    {
+      id: "security", title: "Security", description: "Change the admin password · optional 2-step verification.", icon: ShieldCheck,
+      render: () => <AdminSecurityCard />,
+    },
     {
       id: "token",
       title: "Bot token & webhook",

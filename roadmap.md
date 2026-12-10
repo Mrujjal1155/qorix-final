@@ -414,3 +414,5 @@
 
 - [x] Supplier-waiting orders: completion post to General Chat for bot + reseller orders (once, through the live event queue)
 - [x] Supplier-waiting orders: masked "Order received – processing" post to General Chat and Thank You group on submit (one `processing:<order>` queue event). Not yet seen in the real groups.
+
+- [x] Admin Settings → Security: change password with the current password, optional authenticator 2-step verification, code step on admin sign-in. Not yet tried on the live server; server-side lock for a session without the code step is not built.

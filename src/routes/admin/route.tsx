@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 import { AdminThemeSelector } from "@/components/admin/AdminThemeSelector";
+import { needsTwoStepCode, normalizeTwoStepCode } from "@/lib/admin-security";
 
 export const Route = createFileRoute("/admin")({
   ssr: false,
@@ -24,7 +25,7 @@ export const Route = createFileRoute("/admin")({
   component: AdminGate,
 });
 
-type State = "loading" | "login" | "denied" | "ok";
+type State = "loading" | "login" | "denied" | "mfa" | "ok";
 
 function AdminGate() {
   const [state, setState] = useState<State>("loading");
@@ -38,13 +39,17 @@ function AdminGate() {
       .eq("user_id", data.user.id)
       .eq("role", "admin")
       .maybeSingle();
-    setState(roles ? "ok" : "denied");
+    if (!roles) return setState("denied");
+    // Optional 2-step verification: an enrolled admin must pass the code step first.
+    const { data: levels, error: levelError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (levelError) return setState("login");
+    setState(needsTwoStepCode(levels) ? "mfa" : "ok");
   }
 
   useEffect(() => {
     check();
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED") check();
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED" || event === "MFA_CHALLENGE_VERIFIED") check();
     });
     return () => sub.subscription.unsubscribe();
   }, []);
@@ -56,7 +61,70 @@ function AdminGate() {
         Checking access…
       </div>
     );
+  if (state === "mfa") return <AdminTwoStep onVerified={check} />;
   return <AdminLogin denied={state === "denied"} />;
+}
+
+function AdminTwoStep({ onVerified }: { onVerified: () => void }) {
+  const [code, setCode] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const clean = normalizeTwoStepCode(code);
+      if (!clean) throw new Error("Enter the 6-digit code from your authenticator app.");
+      const { data, error: listError } = await supabase.auth.mfa.listFactors();
+      if (listError) throw listError;
+      const factor = data.totp.find((f) => f.status === "verified");
+      if (!factor) throw new Error("2-step verification is not set up for this account.");
+      const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code: clean });
+      if (error) throw error;
+      onVerified();
+    } catch (err) {
+      setCode("");
+      toast.error(err instanceof Error ? err.message : "Code could not be verified");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="admin-theme admin-grid-bg flex min-h-screen items-center justify-center px-4">
+      <Card className="admin-panel w-full max-w-sm border-0">
+        <CardHeader>
+          <CardTitle>2-step verification</CardTitle>
+          <CardDescription>Enter the 6-digit code from your authenticator app to open the admin console.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <form onSubmit={submit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="admin-two-step">6-digit code</Label>
+              <Input
+                id="admin-two-step"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                autoFocus
+                maxLength={7}
+                placeholder="123456"
+                className="tracking-widest"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                required
+              />
+            </div>
+            <Button type="submit" className="w-full" disabled={loading}>
+              {loading ? "Please wait…" : "Verify"}
+            </Button>
+          </form>
+          <Button variant="outline" className="w-full" onClick={() => supabase.auth.signOut()}>
+            Sign out
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
+  );
 }
 
 function AdminLogin({ denied }: { denied: boolean }) {
