@@ -3865,6 +3865,18 @@ export async function announceProductRemoved(product: any, delivery?: CardDelive
 
 /* ------------------------------------------------------------- dispatchers */
 
+/** Operational gate: never let the general settings cache delay maintenance changes. */
+async function liveBotMaintenance(): Promise<Record<string, string>> {
+  const { data, error } = await db
+    .from("bot_settings")
+    .select("key,value")
+    .in("key", ["bot_maintenance", "bot_maintenance_message", "admin_telegram_ids", "admin_ids"]);
+  if (error) throw new Error("Could not check bot maintenance");
+  const settings: Record<string, string> = {};
+  for (const row of data ?? []) settings[row.key] = row.value ?? "";
+  return settings;
+}
+
 export async function handleUpdate(update: any) {
   if (update.pre_checkout_query) return await handleStarsPreCheckout(update.pre_checkout_query);
   if (update.message?.successful_payment) {
@@ -3888,8 +3900,8 @@ export async function handleUpdate(update: any) {
   try {
     // Bot maintenance (separate from website maintenance): admins pass, everyone else gets a notice.
     {
-      const ms = await getSettings();
-      if ((ms["bot_maintenance"] ?? "").toLowerCase() === "on") {
+      const ms = await liveBotMaintenance();
+      if ((ms["bot_maintenance"] ?? "").trim().toLowerCase() === "on") {
         const cq = update.callback_query;
         const m = update.message ?? update.edited_message;
         const fromId = Number(cq?.from?.id ?? m?.from?.id ?? 0);
