@@ -1,3 +1,4 @@
+import { BybitPayWarning } from "@/components/BybitPayWarning";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -149,6 +150,7 @@ export function BotCheckout(p: {
               </>
             ) : (
               <>
+                {p.method === "bybit" && <BybitPayWarning className="mt-2" />}
                 <p className="mt-2 text-sm">{p.method === "binance" ? <>Open Binance app → <b>Pay</b> → <b>Send</b> → paste this Pay ID:</> : p.method === "bybit" ? <>Bybit app → <b>Transfer</b> → internal transfer to this UID:</> : <>Send USDT on this network only to:</>}</p>
                 <button type="button" onClick={() => m.address && copy(m.address)} className="block break-all text-left font-mono text-sm font-semibold text-tg-link">{m.address || "Not configured — contact support"}</button>
                 <p className="mt-3 flex items-center gap-2 text-sm"><Ico i={CircleDollarSign} c="text-tg-btn-green" /> Amount to send (tap to copy):</p>

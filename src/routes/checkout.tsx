@@ -1,3 +1,4 @@
+import { BybitPayWarning } from "@/components/BybitPayWarning";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -523,6 +524,7 @@ function CheckoutPage() {
                     {address || "Not configured yet — contact support"}
                   </button>
                   <p className="mt-2 text-xs text-muted-foreground">{method === "bybit" ? "Send the exact USDT amount through a Bybit internal transfer to this UID. Copy the Internal Transfer Transaction ID after paying." : "Tap to copy. Send the exact amount, then continue."}</p>
+                  {method === "bybit" && <BybitPayWarning className="mt-3" />}
                   {method.startsWith("chain_") && <p className="mt-2 text-xs text-muted-foreground">Use only this network and USDT token. Network fees are separate; the full exact amount must arrive. Paste the blockchain TXID after sending; verification waits for finality.</p>}
                 </div>
                 {botUser ? (

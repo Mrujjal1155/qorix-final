@@ -88,7 +88,7 @@ import { buildWalletHistory, historyOwner, historyPage } from "@/lib/bot/wallet-
 import { readWalletHistory } from "@/lib/bot/wallet-history.server";
 import { buildReferralCommissionHistory } from "@/lib/referral-commission";
 import { readReferralCommissions } from "@/lib/bot/referral-commission.server";
-import { bybitEnabled, bybitTransactionKey } from "@/lib/bybit-payment";
+import { BYBIT_PAY_WARNING, bybitEnabled, bybitTransactionKey } from "@/lib/bybit-payment";
 import { starsEnabled, starsPerUsd, usdToStars, starsPayload, parseStarsPayload } from "@/lib/stars-payment";
 import { bybitSettings } from "@/lib/bybit.server";
 import { confirmBybitBotDeposit, sweepBybitWebsiteOrders } from "@/lib/bybit-settle.server";
@@ -2601,7 +2601,9 @@ function chainDepositNotice(settings: Record<string, string>, network: string) {
 /** Highlighted notice for Bybit internal-transfer deposits; wording only. */
 function bybitDepositNotice(settings: Record<string, string>) {
   const i = (k: any) => uiIconHtml(settings, k);
-  return `${i("dep_note_important")} <b>IMPORTANT — read before sending</b>\n` +
+  return `⚠️ <b>${escapeHtml(BYBIT_PAY_WARNING.title)}</b>\n` +
+    `${escapeHtml(BYBIT_PAY_WARNING.why)}\n<b>${escapeHtml(BYBIT_PAY_WARNING.how)}</b>\n\n` +
+    `${i("dep_note_important")} <b>IMPORTANT — read before sending</b>\n` +
     `<blockquote>${i("dep_note_network")} Send <b>USDT</b> via <b>Bybit internal transfer</b> to the UID above.\n` +
     `${i("dep_note_exact")} Send the <b>exact amount</b> shown — no more, no less.\n` +
     `${i("dep_note_txid")} Then tap the green <b>I paid</b> button and submit the <b>Internal Transfer Transaction ID</b>.\n` +

@@ -1,3 +1,4 @@
+import { BybitPayWarning } from "@/components/BybitPayWarning";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -153,6 +154,7 @@ export function WebsiteWallet({ web, onConnect }: { web: { balance: number; bann
           <Bubble className="w-full">
             <p className="flex items-start gap-2 text-sm"><Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-tg-btn-red" /> <span>Pay and submit the ID within 30 minutes.</span></p>
             <p className="mt-3 flex items-center gap-2 font-bold"><PaymentGatewayIcon gateway={st.gw.icon} icon={st.gw.Icon} /> {st.gw.label}</p>
+            {st.gw.id === "bybit" && <BybitPayWarning className="mt-2" />}
             <p className="mt-2 text-sm">{st.gw.id === "binance" ? <>Open Binance app → <b>Pay</b> → <b>Send</b> → paste this Pay ID:</> : st.gw.id === "bybit" ? <>Bybit app → <b>Transfer</b> → internal transfer to this UID:</> : <>Send <b>USDT only</b> on this network to:</>}</p>
             <button type="button" onClick={() => copy(addr(st.gw))} className="block break-all text-left font-mono text-sm font-semibold text-tg-link">{addr(st.gw)}</button>
             <p className="mt-3 flex items-center gap-2 text-sm"><Coins className="h-4 w-4 text-tg-btn-green" /> Amount to send (tap to copy):</p>

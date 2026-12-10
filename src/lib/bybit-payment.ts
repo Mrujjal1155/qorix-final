@@ -28,3 +28,9 @@ export function matchBybitDeposit(row: BybitDeposit, claim: { txid: string; amou
     Number.isFinite(claim.amount) && claim.amount > 0 && Number(row.amount) === claim.amount &&
     Number.isFinite(time) && time >= claim.since && time <= claim.until;
 }
+/** Shown wherever Bybit payment instructions appear (bot + website); wording only. */
+export const BYBIT_PAY_WARNING = {
+  title: "Do NOT send via Bybit Pay (Pay ID / email / phone).",
+  why: "Pay-tab payments cannot be verified automatically and will be stuck.",
+  how: "Send by UID Internal Transfer only (Assets → Transfer → Internal Transfer to our UID), then submit the Internal Transfer ID here.",
+} as const;
