@@ -71,6 +71,7 @@ import { SITE_ORIGIN } from "@/lib/site-url";
 import { websiteOrderRow } from "@/lib/bot/website-order-button";
 import { BOT_FULL_GATEWAYS_KEY, botFullGatewaysEnabled } from "@/lib/bot/full-gateways";
 import { issueTelegramWebsiteLogin } from "@/lib/telegram-website-login.server";
+import { channelProductRow, productWebsiteUrl } from "@/lib/bot/channel-product-buttons";
 import { telegramWebsiteDestination, telegramCheckoutDestination, websiteQuantity, type TelegramWebsiteDestination } from "@/lib/telegram-website-login";
 import { currentSlugs } from "@/lib/product-slugs.server";
 import { vendorInteraction } from "@/lib/bot/vendor.server";
@@ -3335,20 +3336,23 @@ async function channelProductButton(
   settings: Record<string, string>,
   product: any,
 ): Promise<Button[][] | undefined> {
-  const url = await productDeepLink(settings, product.id);
-  if (!url) return undefined;
+  const botUrl = await productDeepLink(settings, product.id);
   const { customId, glyph } = productIcon(product);
-  const label = customId ? String(product.name) : `${glyph} ${product.name}`;
-  return [
-    [
-      {
-        text: `Buy ${label}`,
-        url,
-        style: "primary" as const,
-        ...(customId ? { icon_custom_emoji_id: customId } : {}),
-      },
-    ],
-  ];
+  const site = menuButtonText(settings, "website");
+  let slug = String(product.id);
+  try {
+    slug = (await currentSlugs([slug]))[slug] ?? slug;
+  } catch {
+    // The id route redirects to the product page; a slug read failure never drops the button.
+  }
+  return channelProductRow({
+    botUrl,
+    websiteUrl: productWebsiteUrl(siteUrl(settings), slug),
+    botGlyph: glyph,
+    botEmojiId: customId,
+    websiteGlyph: site.glyph,
+    websiteEmojiId: site.customId,
+  });
 }
 
 /** Send a post to the configured sales/stock channel (banner when available). */

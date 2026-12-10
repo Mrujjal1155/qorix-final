@@ -4,3 +4,4 @@
 - Bulk notices reuse the service-only catalogue recipient RPC and shared paced tick; snapshot rich content before sends so user/group delivery is durable and retryable without altering discount pricing.
 - Customer alert delivery runs in its own scheduler-called invocation and writes results through one batched checkpoint RPC; Workers cap open connections per invocation, so shared ticks or per-recipient writes throttle Telegram sends.
 - Gateway bot checkouts save their deposit snapshot through `gatewayCheckoutSnapshot` (`checkout-snapshot.ts`) so buyer-typed manual info and supplier-required details reach the paid order; hand-built snapshots drop them and the supplier refuses the purchase.
+- Product alert keyboards come from the pure `channelProductRow` (`channel-product-buttons.ts`): bot deep link left, public https product page right; shared posts never carry a personal login link.
