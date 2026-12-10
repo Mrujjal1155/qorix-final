@@ -21,7 +21,7 @@ export function BotCheckout(p: {
   productId: string; productName: string; productImg?: string | undefined; unit: number; qty: number; total: number;
   money: (n: number) => string; methods: BotMethod[]; method: string; setMethod: (id: string) => void;
   name: string; setName: (v: string) => void; email: string; setEmail: (v: string) => void;
-  phone: string; setPhone: (v: string) => void; txid: string; setTxid: (v: string) => void;
+  phone: string; setPhone: (v: string) => void; txid: string; setTxid: (v: string) => void; byAmount?: boolean;
   botUser: string; epsBdt: number; placing: boolean; redirecting: boolean; connected?: boolean; checkingConnection?: boolean; connectionError?: boolean;
   onPlace: () => void; onEps: () => void; onOxa: () => void;
   walletVisible?: boolean; walletBalance?: number; walletAllowed?: boolean; walletBusy?: boolean; onWallet?: () => void;
@@ -139,6 +139,14 @@ export function BotCheckout(p: {
                 {isEps && <input className={`${field} mt-2`} inputMode="tel" value={p.phone} onChange={(e) => p.setPhone(e.target.value)} placeholder="Mobile number 01XXXXXXXXX" />}
                 <p className="mt-2 text-sm">Amount: <b className="font-mono">{isEps ? `৳${p.epsBdt.toFixed(2)}` : `${p.total.toFixed(2)} USD`}</b></p>
               </>
+            ) : p.byAmount ? (
+              <>
+                <p className="mt-2 text-sm">Place the order to get your <b>exact payment amount</b> and the receiving address.</p>
+                <Quote>
+                  <p><b>No TXID needed</b> — the payment is recognised by its amount.</p>
+                  <p className="mt-1">You then have <b>30 minutes</b> to send it. An unpaid order closes by itself.</p>
+                </Quote>
+              </>
             ) : (
               <>
                 <p className="mt-2 text-sm">{p.method === "binance" ? <>Open Binance app → <b>Pay</b> → <b>Send</b> → paste this Pay ID:</> : p.method === "bybit" ? <>Bybit app → <b>Transfer</b> → internal transfer to this UID:</> : <>Send USDT on this network only to:</>}</p>
@@ -157,6 +165,8 @@ export function BotCheckout(p: {
             <Key premium="ui_icon_co_pay" tone="green" icon={CreditCard} disabled={p.redirecting || (isEps && p.phone.replace(/\D/g, "").length < 11) || Boolean(!p.connected && (!p.name.trim() || !emailOk))} onClick={isEps ? p.onEps : p.onOxa}>
               {p.redirecting ? "Opening secure payment…" : "Pay securely"}
             </Key>
+          ) : p.byAmount ? (
+            <Key premium="ui_icon_co_pay" tone="green" icon={CheckCircle2} disabled={p.placing} onClick={p.onPlace}>{p.placing ? "Preparing…" : "Place order & get payment amount"}</Key>
           ) : (
             <>
               <Keys cols={2}>

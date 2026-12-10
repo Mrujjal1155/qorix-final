@@ -95,6 +95,8 @@ import { confirmBybitBotDeposit, sweepBybitWebsiteOrders } from "@/lib/bybit-set
 import { blockchainGateways } from "@/lib/blockchain.server";
 import { chainSchema, chainTxid, chainTransactionKey } from "@/lib/blockchain-payment";
 import { confirmBlockchainBotDeposit, sweepBlockchainWebsiteOrders } from "@/lib/blockchain-settle.server";
+import { chainScanNeeded, checkChainTxid, fingerprintSwitchOn, reserveFingerprint, scanChainDeposits } from "@/lib/chain-scan.server";
+import { fingerprintInstruction } from "@/lib/chain-fingerprint";
 import { DEPOSIT_CONTROL_ICON_KEYS, changeGatewayButton, depositControls, depositNavigationButton, depositPaidButton, depositQrControls, depositQrUrl } from "@/lib/bot/deposit-controls";
 import { WEBSITE_PREMIUM_ICONS, websiteIconMedia, websiteEmojiId } from "@/lib/website-premium-icons";
 
@@ -2557,6 +2559,20 @@ async function startBinanceDeposit(
     .select("*")
     .single();
   if (error || !row) return { error: "Could not create the deposit. Please try again." };
+  // Amount fingerprint (admin switch): reserve a unique payable amount. If none can be
+  // reserved the deposit simply keeps the TxHash flow.
+  if (kind.startsWith("chain_") && !("reseller_id" in meta) && (await fingerprintSwitchOn())) {
+    const isOrder = Array.isArray((meta as any).items) && (meta as any).items.length > 0;
+    const fp = await reserveFingerprint({
+      network: chainSchema.parse(kind.replace("chain_", "")), address, telegramId: chatId, depositId: row.id,
+      base: Number(row.amount_usdt), kind: isOrder ? "order" : "wallet", expiresAt: row.expires_at,
+    });
+    if (fp) {
+      const tagged = { ...((row.meta as any) ?? {}), fp_id: fp.id, fp_payable: fp.payable };
+      const { error: tagError } = await db.from("binance_deposits").update({ meta: tagged }).eq("id", row.id);
+      if (!tagError) row.meta = tagged;
+    }
+  }
   return { row };
 }
 
@@ -2593,7 +2609,36 @@ function bybitDepositNotice(settings: Record<string, string>) {
     `${i("dep_note_time")} Complete payment within <b>30 minutes</b>, or it expires.</blockquote>`;
 }
 
+/** The amount a customer must send: the fingerprinted amount when one is reserved. */
+function depositAmountText(row: any): string {
+  return typeof row?.meta?.fp_payable === "string" ? row.meta.fp_payable : String(Number(row.amount_usdt));
+}
+
+function fingerprintView(row: any, settings: Record<string, string>) {
+  const network = String(row.kind).replace("chain_", "").toUpperCase();
+  const payable = String(row.meta.fp_payable);
+  const i = (k: any) => uiIconHtml(settings, k);
+  const left = Math.max(0, Math.ceil((Date.parse(row.expires_at) - Date.now()) / 60_000));
+  const until = new Date(Date.parse(row.expires_at)).toISOString().slice(11, 16);
+  return {
+    text: `<b>USDT · ${network}</b>\n\nReceiving address:\n<code>${escapeHtml(row.address)}</code>\n\nSend exactly:\n<code>${payable}</code> USDT\n\n` +
+      `${i("dep_note_important")} <b>IMPORTANT — read before sending</b>\n` +
+      `<blockquote>${i("dep_note_exact")} ${escapeHtml(fingerprintInstruction(payable))}\n` +
+      `${i("dep_note_network")} Send <b>USDT only</b> on the <b>${network}</b> network. Other coins or networks can be lost.\n` +
+      `${i("dep_note_txid")} <b>No TXID needed.</b> After sending, tap <b>Check deposit</b> — we also check automatically.\n` +
+      `${i("dep_note_time")} Expires in <b>${left} min</b> (at ${until} UTC). Do not pay after that.</blockquote>`,
+    kb: [
+      ...depositControls(row, settings),
+      [{ text: `Copy amount ${payable}`, copy_text: { text: payable } } as Button],
+      [{ text: "🔄 Check deposit", callback_data: `bchk:${row.id}`, style: "success" } as Button],
+      [{ text: "I have a TXID instead", callback_data: `btx:${row.id}` } as Button],
+      [changeGatewayButton(settings), depositNavigationButton(settings, "dep_cancel", "wallet")],
+    ] as Button[][],
+  };
+}
+
 function binanceView(row: any, settings: Record<string, string> = {}) {
+  if (String(row.kind).startsWith("chain_") && typeof row?.meta?.fp_payable === "string") return fingerprintView(row, settings);
   if (String(row.kind).startsWith("chain_")) return {
     text: `<b>USDT · ${String(row.kind).replace("chain_", "").toUpperCase()}</b>\n\nSelf-custody receiving address:\n<code>${escapeHtml(row.address)}</code>\n\nExact amount: <code>${Number(row.amount_usdt)}</code> USDT\n\n${chainDepositNotice(settings, String(row.kind).replace("chain_", "").toUpperCase())}`,
     kb: [...depositControls(row, settings), [depositPaidButton(row, settings)], [changeGatewayButton(settings), depositNavigationButton(settings, "dep_cancel", "wallet")]] as Button[][],
@@ -2713,8 +2758,70 @@ async function verifyBinanceDeposit(chatId: number, id: string) {
     await db.from("binance_deposits").update({ status: "expired" }).eq("id", id);
     return { message: "⌛ This deposit request expired. Please start a new one." };
   }
+  if ((row.meta as any)?.fp_id && String(row.kind).startsWith("chain_")) return await checkFingerprintDeposit(chatId, row);
   if (!row.tx_id) return { message: "", needTxid: true, kind: row.kind };
   return await submitBinanceTxid(chatId, id, String(row.tx_id), null);
+}
+
+/**
+ * Pay out a transfer the scanner bound to a reservation. The database settles exactly once;
+ * a failure here leaves it bound and the next scan retries.
+ */
+export async function settleChainFingerprint(fingerprintId: string) {
+  const { data: fp } = await (db as any).from("chain_fingerprints").select("*").eq("id", fingerprintId).maybeSingle();
+  if (!fp || fp.status !== "matched") return;
+  if (fp.target === "order") {
+    const { data: settled, error } = await (db as any).rpc("settle_chain_fingerprint", { _fingerprint_id: fp.id, _deliverable: false });
+    if (error) throw new Error("Blockchain settlement will retry.");
+    if (settled?.changed) {
+      const { data: order } = await db.from("orders").select("*").eq("id", fp.order_id).maybeSingle();
+      const { autoDeliver } = await import("@/lib/eps-settle.server");
+      if (order) await autoDeliver(order as any);
+    }
+    return;
+  }
+  const { data: row } = await db.from("binance_deposits").select("*").eq("id", fp.deposit_id).maybeSingle();
+  if (!row) return;
+  const chatId = Number(row.telegram_id);
+  const meta = (row.meta ?? {}) as any;
+  const late = "⚠️ Your USDT transfer arrived after this payment request closed. It was <b>not</b> added automatically — support will review it.";
+  if (Array.isArray(meta.items) && meta.items.length) {
+    const network = chainSchema.parse(String(row.kind).replace("chain_", ""));
+    const result = await fulfillCheckout(chatId, meta, row.kind, chainTransactionKey(network, fp.matched_txid), row.id, Number(row.amount_usdt));
+    await sendMessage(chatId, result.text, result.kb).catch(() => {});
+    return;
+  }
+  const { data: settled, error } = await (db as any).rpc("settle_chain_fingerprint", { _fingerprint_id: fp.id, _deliverable: false });
+  if (error) throw new Error("Blockchain settlement will retry.");
+  if (settled?.changed) {
+    await sendMessage(chatId, `✅ USDT received: <b>${Number(fp.received_amount)} USDT</b>.\nAdded ${money(settled.amount)} to your wallet.`, [[uiBtn(await getSettings(), "com_wallet", "wallet")]]).catch(() => {});
+  } else if (settled?.status === "review") {
+    await sendMessage(chatId, late).catch(() => {});
+    await notifyAdmins(`⚠️ <b>USDT transfer needs review</b>\nUser: <code>${chatId}</code>\nReceived: <b>${Number(fp.received_amount)} USDT</b> (${escapeHtml(String(fp.network).toUpperCase())})\nReason: found after the payment request closed\nTXID: <code>${escapeHtml(String(fp.matched_txid))}</code>`).catch(() => {});
+  }
+}
+
+/** A transfer the scanner could not give to exactly one customer: tell the admins, credit nobody. */
+export async function reportChainReview(row: { network: string; txid: string; reason: string; amount?: string }) {
+  await notifyAdmins(`⚠️ <b>USDT transfer held for review</b>\nNetwork: ${escapeHtml(row.network.toUpperCase())}${row.amount ? `\nReceived: <b>${escapeHtml(row.amount)} USDT</b>` : ""}\nReason: ${escapeHtml(row.reason.replace(/_/g, " "))}\nTXID: <code>${escapeHtml(row.txid)}</code>\nNothing was credited. Open Admin → Gateway payments → USDT review.`).catch(() => {});
+}
+
+/** "Check deposit": scan the address now and report what happened to this customer's request. */
+async function checkFingerprintDeposit(chatId: number, row: any) {
+  const settings = await getSettings();
+  const wallet = [[uiBtn(settings, "com_wallet", "wallet")]] as Button[][];
+  const view = binanceView(row, settings);
+  if (!(await verifyAttemptAllowed(row))) return { message: "⏳ Too many checks. Please wait a few minutes — your payment is also checked automatically.", keyboard: view.kb };
+  const network = chainSchema.parse(String(row.kind).replace("chain_", ""));
+  await scanChainDeposits(settleChainFingerprint, network, reportChainReview).catch(() => {});
+  const { data: fresh } = await db.from("binance_deposits").select("status").eq("id", row.id).maybeSingle();
+  if (fresh?.status === "credited") return { message: "✅ Payment confirmed. See the confirmation message below.", keyboard: wallet };
+  const { data: fp } = await (db as any).from("chain_fingerprints").select("status").eq("id", row.meta.fp_id).maybeSingle();
+  if (fp?.status === "review") return { message: "⚠️ Your transfer was found but could not be confirmed automatically. Support will review it — nothing is lost.", keyboard: wallet };
+  return {
+    message: `⏳ <b>No matching transfer yet.</b>\n\nThe amount that arrives must be exactly <code>${escapeHtml(String(row.meta.fp_payable))}</code> USDT. A transfer can take 1–3 minutes to become final.\n\nTap <b>Check deposit</b> again in a moment — we also check automatically.`,
+    keyboard: view.kb,
+  };
 }
 
 /** Credit a wallet deposit, or fulfil a direct checkout attached to the deposit row. */
@@ -3155,6 +3262,22 @@ async function submitBinanceTxid(chatId: number, depId: string, txid: string, us
     return { message: "⏳ Too many attempts. Please wait 10 minutes and try again, or contact support.", keyboard: back };
   }
 
+  if ((row.meta as any)?.fp_id && String(row.kind).startsWith("chain_")) {
+    // Fingerprinted request: the hash is only a pointer. The transfer is credited to the
+    // reservation whose amount it carries, never to whoever pasted it.
+    const network = chainSchema.parse(String(row.kind).replace("chain_", ""));
+    try { txid = chainTxid(network, txid); }
+    catch { return { message: "Enter a valid blockchain TXID.", keyboard: back }; }
+    let seen: Awaited<ReturnType<typeof checkChainTxid>> = null;
+    try { seen = await checkChainTxid(network, row.address, txid, settleChainFingerprint, reportChainReview); }
+    catch { return { message: "⏳ Could not read the blockchain right now. Please try again in a minute.", keyboard: back }; }
+    const { data: fresh } = await db.from("binance_deposits").select("status").eq("id", row.id).maybeSingle();
+    if (fresh?.status === "credited") return { message: "✅ Payment confirmed. See the confirmation message below.", keyboard: back };
+    if (!seen) return { message: "⏳ This transaction is not final yet, or it is not a USDT transfer to our address. Please try again in a minute.", keyboard: back };
+    if (seen.fingerprint_id === row.meta.fp_id && seen.status === "review") return { message: "⚠️ Your transfer was found but could not be confirmed automatically. Support will review it — nothing is lost.", keyboard: back };
+    return { message: `❌ This transaction does not match your payment request. The amount that arrives must be exactly <code>${escapeHtml(String(row.meta.fp_payable))}</code> USDT. If you sent a different amount, contact support with this TXID.`, keyboard: back };
+  }
+
   if (row.kind === "bybit" || String(row.kind).startsWith("chain_")) {
     if (String(row.kind).startsWith("chain_")) {
       try { txid = chainTxid(chainSchema.parse(String(row.kind).replace("chain_", "")), txid); }
@@ -3290,6 +3413,9 @@ export async function sweepBybitDeposits() {
 }
 
 export async function sweepBlockchainDeposits() {
+  // Fingerprinted requests: scan the receiving addresses; runs only while the switch is on
+  // or earlier reservations are still open.
+  if (await chainScanNeeded()) await scanChainDeposits(settleChainFingerprint, undefined, reportChainReview).catch(() => {});
   await sweepBlockchainWebsiteOrders();
   const { data: rows } = await db.from("binance_deposits").select("*").in("kind", ["chain_trc20", "chain_bep20"]).eq("status", "pending").not("tx_id", "is", null).gt("expires_at", new Date().toISOString()).order("created_at").limit(5);
   for (const row of rows ?? []) {
@@ -6509,7 +6635,12 @@ async function fulfillCheckout(
   const blocked = snapshotBlocked ? ["• This checkout is currently unavailable."] : await checkoutStockIssues(lines);
   let prepaid = false;
   if (depositId && verifiedAmount !== undefined) {
-    const { data: settled, error } = methodKey.startsWith("chain_")
+    const boundFingerprint = methodKey.startsWith("chain_")
+      ? (await (db as any).from("chain_fingerprints").select("id").eq("deposit_id", depositId).eq("status", "matched").maybeSingle()).data
+      : null;
+    const { data: settled, error } = boundFingerprint
+      ? await (db as any).rpc("settle_chain_fingerprint", { _fingerprint_id: boundFingerprint.id, _deliverable: !blocked.length })
+      : methodKey.startsWith("chain_")
       ? await db.rpc("settle_blockchain_bot", { _deposit_id: depositId, _txid: reference.split(":").slice(2).join(":"), _amount: verifiedAmount, _deliverable: !blocked.length })
       : methodKey === "bybit"
       ? await db.rpc("settle_bybit_bot", { _deposit_id: depositId, _txid: reference.replace(/^bybit:/, ""), _amount: verifiedAmount, _deliverable: !blocked.length })
@@ -6518,6 +6649,7 @@ async function fulfillCheckout(
           _method: methodKey, _deliverable: !blocked.length,
         });
     if (error) throw new Error("Payment settlement will retry.");
+    if (boundFingerprint && settled?.status === "review") return { text: "⚠️ Your USDT transfer arrived after this payment request closed. It was <b>not</b> used automatically — support will review it.", kb: [] as Button[][] };
     if (!settled?.changed) return { text: "✅ This payment was already processed. Check My Orders or your wallet.", kb: [] as Button[][] };
     if (settled.status !== "ready") {
       user = await getUser(chatId);
@@ -7890,7 +8022,7 @@ async function handleCallback(cq: any) {
       await say(chatId, "QR is not available for this receiving address yet. Please copy the address / ID from the payment message.");
       return;
     }
-    const result = await sendPhoto(chatId, qr, `<b>Payment QR</b>\n\nReceiving address / ID:\n<code>${escapeHtml(row.address)}</code>\n\nExact amount: <code>${Number(row.amount_usdt)}</code> USDT\nUse the selected payment method only.`, depositQrControls(row, settings));
+    const result = await sendPhoto(chatId, qr, `<b>Payment QR</b>\n\nReceiving address / ID:\n<code>${escapeHtml(row.address)}</code>\n\nExact amount: <code>${escapeHtml(depositAmountText(row))}</code> USDT\nUse the selected payment method only.`, depositQrControls(row, settings));
     if (!result.ok) await say(chatId, "QR could not be displayed. Please copy the address / ID from the payment message.");
     return;
   }
@@ -9542,7 +9674,14 @@ export async function webStartDeposit(chatId: number, gw: WebGateway, amount: nu
   const row = r?.row;
   if (!row) return { error: "Could not create the deposit. Please try again." };
   const settings = await getSettings();
-  return { row: { id: String(row.id), kind: String(row.kind), network: row.network ?? null, address: String(row.address ?? ""), amount_usdt: Number(row.amount_usdt), expires_at: String(row.expires_at), qr: depositQrUrl(row, settings) || "" } };
+  return { row: { id: String(row.id), kind: String(row.kind), network: row.network ?? null, address: String(row.address ?? ""), amount_usdt: Number(row.amount_usdt), expires_at: String(row.expires_at), qr: depositQrUrl(row, settings) || "", payable: typeof row.meta?.fp_payable === "string" ? String(row.meta.fp_payable) : null } };
+}
+
+/** Website "Check deposit" for a fingerprinted USDT request (same scan as the bot button). */
+export async function webCheckDeposit(chatId: number, depId: string) {
+  const r: any = await verifyBinanceDeposit(chatId, depId);
+  const { data: row } = await db.from("binance_deposits").select("status").eq("id", depId).eq("telegram_id", chatId).maybeSingle();
+  return { message: stripTags(r?.message || (r?.needTxid ? "Submit your transaction ID to verify this payment." : "")), credited: row?.status === "credited" };
 }
 
 export async function webSubmitDepositTxid(chatId: number, depId: string, txid: string) {

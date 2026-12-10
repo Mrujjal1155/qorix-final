@@ -187,13 +187,16 @@ function CheckoutPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  // USDT by unique amount (admin switch): the order is placed first, then the buyer is shown what to send.
+  const byAmount = pay?.["chain_fingerprint"] === "1" && method.startsWith("chain_");
   const mut = useMutation({
     mutationFn: async () => {
+      const reference = byAmount ? "" : txid;
       if (connected) {
-        return submitConnected({ data: { product_id: id, quantity: qty, payment_method: method, txid, customer_inputs: buyerInputs } });
+        return submitConnected({ data: { product_id: id, quantity: qty, payment_method: method, txid: reference, customer_inputs: buyerInputs } });
       }
       const r = await submit({
-        data: { product_id: id, quantity: qty, customer_name: name, customer_email: email, payment_method: method, txid, customer_inputs: buyerInputs },
+        data: { product_id: id, quantity: qty, customer_name: name, customer_email: email, payment_method: method, txid: reference, customer_inputs: buyerInputs },
       });
       return { ...r, email };
     },
@@ -258,7 +261,7 @@ function CheckoutPage() {
         unit={unitPrice} qty={qty} total={total} money={money}
         methods={botMethods} method={method} setMethod={setMethod}
         name={name} setName={setName} email={email} setEmail={setEmail} phone={phone} setPhone={setPhone}
-        txid={txid} setTxid={setTxid} botUser={botUser} epsBdt={epsTotalBdt} connected={connected}
+        txid={txid} setTxid={setTxid} byAmount={byAmount} botUser={botUser} epsBdt={epsTotalBdt} connected={connected}
         placing={mut.isPending} redirecting={epsMut.isPending || oxaMut.isPending} checkingConnection={checkingConnection} connectionError={connectionError}
         walletVisible={hasWallet} walletBalance={walletBalance} walletAllowed={walletAllowed && Boolean(walletRequest)} walletBusy={walletMut.isPending} onWallet={() => walletMut.mutate()}
         onPlace={() => product && mut.mutate()} onEps={() => epsMut.mutate()} onOxa={() => oxaMut.mutate()}
@@ -480,7 +483,25 @@ function CheckoutPage() {
               </div>
             )}
 
-            {step === "pay" && (
+            {step === "pay" && byAmount && (
+              <div className="space-y-4">
+                <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4">
+                  <p className="text-xs uppercase tracking-widest text-muted-foreground">{cryptoMethod?.label ?? "USDT"}</p>
+                  <p className="mt-2 text-sm">Place the order to get your <b>exact payment amount</b> and the receiving address. No TXID is needed — the payment is recognised by its amount.</p>
+                  <p className="mt-2 text-xs text-muted-foreground">You then have 30 minutes to send it. An order that is not paid in time closes by itself.</p>
+                </div>
+                <div className="flex gap-3">
+                  <Button variant="outline" onClick={() => go("details")}>
+                    <ArrowLeft className="h-4 w-4" /> Back
+                  </Button>
+                  <Button className="flex-1" disabled={!product || !inputsReady || mut.isPending} onClick={() => product && mut.mutate()}>
+                    {mut.isPending ? "Preparing…" : "Place order & get payment amount"} <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {step === "pay" && !byAmount && (
               <div className="space-y-4">
                 <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4">
                   <p className="text-xs uppercase tracking-widest text-muted-foreground">Exact amount</p>

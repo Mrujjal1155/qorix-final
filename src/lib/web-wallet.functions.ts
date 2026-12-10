@@ -156,6 +156,18 @@ export const submitWebDepositTxid = createServerFn({ method: "POST" })
     return await keepAlive(webSubmitDepositTxid(tid, data.id, data.txid));
   });
 
+/** "Check deposit" for a fingerprinted USDT request: scans the receiving address now. */
+export const checkWebDeposit = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string }) => ({ id: String(d.id ?? "").slice(0, 64) }))
+  .handler(async ({ data, context }) => {
+    const { tid } = await linkedTelegram(context.userId);
+    if (!tid) return { message: "Connect your Telegram wallet first.", credited: false };
+    const { webCheckDeposit } = await import("@/lib/bot/engine.server");
+    const { keepAlive } = await import("@/lib/bg.server");
+    return await keepAlive(webCheckDeposit(tid, data.id));
+  });
+
 export const getWebDeposit = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { id: string }) => ({ id: String(d.id ?? "").slice(0, 64) }))

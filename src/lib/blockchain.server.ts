@@ -37,7 +37,7 @@ export async function checkChainConnection(chain: Chain) {
     if (!block.blockID) throw new Error("Solidified TRON access unavailable.");
   }
 }
-function tronBase58(hex: string) {
+export function tronBase58(hex: string) {
   const payload = `0x41${hex}` as `0x${string}`;
   const checksum = sha256(sha256(payload)).slice(2, 10);
   return bs58.encode(Uint8Array.from((payload.slice(2) + checksum).match(/../g) ?? [], h => parseInt(h, 16)));

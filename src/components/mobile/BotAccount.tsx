@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { getWebDeposit, getWebProfile, getWebWallet, startWebDeposit, submitWebDepositTxid } from "@/lib/web-wallet.functions";
+import { checkWebDeposit, getWebDeposit, getWebProfile, getWebWallet, startWebDeposit, submitWebDepositTxid } from "@/lib/web-wallet.functions";
+import { fingerprintInstruction } from "@/lib/chain-fingerprint";
+import { PaymentCountdown } from "@/components/PaymentCountdown";
 import { getStorePayInfo } from "@/lib/shop.functions";
 import { getEpsStatus } from "@/lib/eps.functions";
 import { getOxapayStatus } from "@/lib/oxapay.functions";
@@ -35,7 +37,7 @@ function Table({ rows }: { rows: [ReactNode, ReactNode][] }) {
 }
 
 type Gw = { id: string; label: string; icon: LucideIcon; link?: boolean };
-type Dep = { id: string; kind: string; network: string | null; address: string; amount_usdt: number; expires_at: string; qr: string };
+type Dep = { id: string; kind: string; network: string | null; address: string; amount_usdt: number; expires_at: string; qr: string; payable?: string | null };
 type Stage = { k: "home" } | { k: "amount"; gw: Gw } | { k: "pay"; gw: Gw; dep: Dep } | { k: "txid"; gw: Gw; dep: Dep } | { k: "result"; gw: Gw; dep: Dep; msg: string; ok: boolean } | { k: "history" };
 
 /** Deposit page = the bot WALLET flow, using the connected bot wallet and the bot's own deposit verification. */
@@ -44,6 +46,8 @@ export function BotWallet() {
   const fWallet = useServerFn(getWebWallet), fStart = useServerFn(startWebDeposit);
   const [connecting, setConnecting] = useState(false);
   const fTx = useServerFn(submitWebDepositTxid), fDep = useServerFn(getWebDeposit), fPay = useServerFn(getStorePayInfo);
+  const fCheck = useServerFn(checkWebDeposit);
+  const [checkNote, setCheckNote] = useState("");
   const fEps = useServerFn(getEpsStatus), fOxa = useServerFn(getOxapayStatus);
   const { data: w, refetch } = useQuery({ queryKey: ["web-wallet"], queryFn: () => fWallet() });
   const { data: pay } = useQuery({ queryKey: ["store-pay"], queryFn: () => fPay() });
@@ -100,6 +104,14 @@ export function BotWallet() {
     setBusy(true);
     try { const r = await fTx({ data: { id: dep.id, txid } }); setSt({ k: "result", gw, dep, msg: r.message, ok: r.credited }); if (r.credited) void qc.invalidateQueries({ queryKey: ["web-wallet"] }); }
     catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  }
+  async function checkNow(gw: Gw, dep: Dep) {
+    setBusy(true); setCheckNote("");
+    try {
+      const r = await fCheck({ data: { id: dep.id } });
+      if (r.credited) { setSt({ k: "result", gw, dep, msg: "Payment verified — the amount was added to your wallet.", ok: true }); void qc.invalidateQueries({ queryKey: ["web-wallet"] }); }
+      else setCheckNote(r.message || "No matching transfer yet. Try again in a minute.");
+    } catch (e) { setCheckNote((e as Error).message); } finally { setBusy(false); }
   }
   const field = "w-full rounded-lg border border-tg-bubble-fg/15 bg-tg-bubble px-3 py-2 text-sm outline-none focus:border-tg-link";
   const back = (to: Stage) => <Key tone="red" icon={ChevronLeft} onClick={() => setSt(to)}>Back</Key>;
@@ -166,6 +178,34 @@ export function BotWallet() {
           <Keys cols={3}>{[1, 5, 10, 20, 50, 100].map((v) => <Key key={v} active={amount === String(v)} onClick={() => setAmount(String(v))}>${v}</Key>)}</Keys>
           <Key tone="green" icon={CircleCheck} disabled={busy || !(Number(amount) > 0)} onClick={() => start(st.gw)}>{busy ? "Please wait…" : st.gw.link ? "Pay now" : "Continue"}</Key>
           {back({ k: "home" })}
+        </div>
+      ) : st.k === "pay" && st.dep.payable ? (
+        <div key="pay-fp" className={anim}>
+          <Bubble className="w-full">
+            <p className="flex items-center gap-2 font-bold"><PaymentGatewayIcon gateway={st.gw.id} icon={st.gw.icon} /> {st.gw.label}</p>
+            <p className="mt-3 text-sm">Send exactly (tap to copy):</p>
+            <button type="button" onClick={() => copy(st.dep.payable!)} className="font-mono text-3xl font-bold tracking-tight text-tg-link">{st.dep.payable} <span className="text-base">USDT</span></button>
+            <p className="mt-2 flex items-center gap-2 text-sm"><Clock3 className="h-4 w-4 shrink-0 text-tg-btn-red" /> Expires in <b><PaymentCountdown until={st.dep.expires_at} /></b></p>
+            <p className="mt-3 text-sm">Send <b>USDT only</b> on the {st.gw.label.split("·")[1]?.trim()} network to:</p>
+            <button type="button" onClick={() => copy(st.dep.address)} className="block break-all text-left font-mono text-sm font-semibold text-tg-link">{st.dep.address}</button>
+            <Quote>
+              <p className="font-semibold">{fingerprintInstruction(st.dep.payable)}</p>
+              <p className="mt-1">No TXID needed — after sending, tap <b>Check deposit</b>. We also check automatically.</p>
+            </Quote>
+            {checkNote && <p className="mt-2 text-sm text-tg-btn-red">{checkNote}</p>}
+            {st.dep.qr && <QrToggle src={st.dep.qr} />}
+          </Bubble>
+          <Keys cols={2}>
+            <Key icon={Coins} onClick={() => copy(st.dep.payable!)}>Copy amount</Key>
+            <Key icon={Copy} onClick={() => copy(st.dep.address)}>Copy address</Key>
+          </Keys>
+          <Key tone="green" icon={RotateCcw} disabled={busy} onClick={() => checkNow(st.gw, st.dep)}>{busy ? "Checking…" : "Check deposit"}</Key>
+          <Key icon={FileText} onClick={() => setSt({ k: "txid", gw: st.gw, dep: st.dep })}>I have a TXID instead</Key>
+          {botUser ? <a href={`https://t.me/${botUser}`} target="_blank" rel="noreferrer" className={`${btn} bg-tg-btn-green`}><Send className="h-4 w-4" /> Payment problem? Contact support</a> : null}
+          <Keys cols={2}>
+            <Key icon={RotateCcw} onClick={() => setSt({ k: "home" })}>Change Gateway</Key>
+            <Key tone="red" icon={X} onClick={() => setSt({ k: "home" })}>Cancel</Key>
+          </Keys>
         </div>
       ) : st.k === "pay" ? (
         <div key="pay" className={anim}>

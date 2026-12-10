@@ -1,5 +1,10 @@
 # Roadmap
 
+- [x] USDT amount fingerprint Phase 1 (TRC20 + BEP20) behind the admin switch, OFF by default: atomic unique payable amounts, address scanner (TronGrid / PublicNode with strict re-verification), fee-tolerant single-candidate matching, 24h code quarantine, review queue, bot wallet + bot checkout + connected website deposit + website product orders. 25 new rule/SQL/scanner tests pass; live read-only BEP20 listing verified. No real payment made.
+- [ ] Owner: turn the switch on in Admin → Settings → Blockchain USDT and make one small real TRC20 and BEP20 payment; TRC20 scanning could not be exercised in the sandbox (no TronGrid key here).
+- [ ] Phase 2 (Bybit UID internal transfers by amount + Bybit Pay tab warning) — waits for owner approval after the Phase 1 report.
+- [ ] Email-only website wallet top-ups still use the TxHash flow; move to unique amounts only if the owner asks.
+
 - [x] Add the shared bot/website product buttons beneath Thank You for Your Purchase posts; same-product IDs and Premium icon preserved, masked text/destinations/pacing/receipts unchanged. All 26 focused builder/sender tests pass and preview build OK; no real Telegram sends, so actual Telegram appearance remains unverified.
 
 - [x] Add an admin-only Redeem code sent marker in order cards and table, requiring nonempty redeem/invite input plus a supplier-confirmed waiting reference or completed delivery; do not expose codes or change purchases/payments.

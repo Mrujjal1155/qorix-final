@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { CheckCircle2, Copy, Wallet } from "lucide-react";
 import { getOrderConfirmation } from "@/lib/shop.functions";
+import { ChainPaymentPanel, type ChainPayment } from "@/components/ChainPaymentPanel";
 import { StoreShell } from "@/components/StoreShell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -50,7 +51,7 @@ function ConfirmationPage() {
   const { money, usd, currency, rate } = usePrefs();
   const mobile = useMobileTemplate();
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["order-confirmation", orderNo, email, t],
     queryFn: () => fetchOrder({ data: { order_no: orderNo, email, token: t ?? "" } }),
     enabled: Boolean(orderNo && email),
@@ -60,8 +61,11 @@ function ConfirmationPage() {
 
   const o = data?.order as any;
   const wallet = data?.wallet as any;
+  const chainPay = (data?.chain_payment ?? null) as ChainPayment | null;
+  const unpaidByAmount = Boolean(o?.by_amount && !o?.paid);
 
-  if (mobile) return <BotConfirmation orderNo={orderNo} email={email} o={o} loading={isLoading} failed={Boolean(error)} money={money} />;
+  if (mobile) return <BotConfirmation orderNo={orderNo} email={email} o={o} loading={isLoading} failed={Boolean(error)} money={money}
+    panel={chainPay ? <ChainPaymentPanel bot pay={chainPay} orderNo={orderNo} email={email} token={t ?? ""} onChecked={() => void refetch()} /> : null} />;
 
   return (
     <StoreShell>
@@ -87,12 +91,15 @@ function ConfirmationPage() {
           <div className="space-y-6">
             <div className="text-center">
               <CheckCircle2 className="mx-auto h-12 w-12 text-primary" />
-              <h1 className="mt-4 text-3xl font-semibold">Order #{o.order_no} confirmed</h1>
+              <h1 className="mt-4 text-3xl font-semibold">Order #{o.order_no} {unpaidByAmount ? (chainPay ? "— pay to complete" : "— not paid") : "confirmed"}</h1>
               <p className="mt-2 text-sm text-muted-foreground">
-                A receipt was emailed to <strong>{email}</strong>. Delivery appears here and on the tracking page once the
-                payment is verified.
+                {unpaidByAmount
+                  ? chainPay ? "Send the exact amount below. Delivery starts automatically as soon as the transfer is confirmed." : "This order was not paid in time. If you already sent the payment, contact support with your order number."
+                  : <>A receipt was emailed to <strong>{email}</strong>. Delivery appears here and on the tracking page once the payment is verified.</>}
               </p>
             </div>
+
+            {chainPay && <ChainPaymentPanel pay={chainPay} orderNo={orderNo} email={email} token={t ?? ""} onChecked={() => void refetch()} />}
 
             <Card>
               <CardHeader className="flex-row items-center justify-between space-y-0">
@@ -191,8 +198,8 @@ function ConfirmationPage() {
 }
 
 /** Mobile View: the order result as Telegram-bot messages. Waits ~90s for automatic verification, then shows "Order submitted". */
-function BotConfirmation({ orderNo, email, o, loading, failed, money }: {
-  orderNo: string; email: string; o: any; loading: boolean; failed: boolean; money: (n: number) => string;
+function BotConfirmation({ orderNo, email, o, loading, failed, money, panel }: {
+  orderNo: string; email: string; o: any; loading: boolean; failed: boolean; money: (n: number) => string; panel?: React.ReactNode;
 }) {
   const [waited, setWaited] = useState(false);
   useEffect(() => { const t = setTimeout(() => setWaited(true), 90_000); return () => clearTimeout(t); }, []);
@@ -201,7 +208,7 @@ function BotConfirmation({ orderNo, email, o, loading, failed, money }: {
   const closed = status === "cancelled" || status === "refunded" || status === "failed";
   return (
     <BotFrame>
-      <div className="mb-1 self-end rounded-2xl rounded-br-md bg-tg-header px-3 py-1.5 text-sm text-tg-link shadow-sm">I have paid</div>
+      <div className="mb-1 self-end rounded-2xl rounded-br-md bg-tg-header px-3 py-1.5 text-sm text-tg-link shadow-sm">{o?.by_amount ? "Place order" : "I have paid"}</div>
       {loading ? (
         <Bubble><p className="text-sm">Loading your order…</p></Bubble>
       ) : !orderNo || !email || failed || !o ? (
@@ -209,7 +216,7 @@ function BotConfirmation({ orderNo, email, o, loading, failed, money }: {
       ) : (
         <div className="flex flex-col gap-1.5 animate-in fade-in slide-in-from-bottom-2 duration-300">
           <Bubble className="w-full">
-            <Title>{done ? "COMPLETED" : closed ? "CANCELLED" : waited ? "SUBMITTED" : "CHECKING"}</Title>
+            <Title>{done ? "COMPLETED" : closed ? "CANCELLED" : panel ? "AWAITING PAYMENT" : waited ? "SUBMITTED" : "CHECKING"}</Title>
             <div className="my-1.5 h-px w-40 bg-tg-bubble-fg/40" />
             <p className="flex items-center gap-2 text-sm"><Package className="h-4 w-4 shrink-0 text-tg-link" /> <b>Order:</b> {o.quantity}x {o.product_name}</p>
             <p className="mt-1 flex items-center gap-2 text-sm"><FileText className="h-4 w-4 shrink-0 text-tg-link" /> <b>Order ID:</b> <span className="font-mono text-tg-link">#{o.order_no}</span></p>
@@ -219,6 +226,8 @@ function BotConfirmation({ orderNo, email, o, loading, failed, money }: {
               <p className="mt-2 text-sm">Payment verified and your order is complete. Your items are below.</p>
             ) : closed ? (
               <p className="mt-2 text-sm">This order is closed. If you already paid, please contact support with your Order ID.</p>
+            ) : panel ? (
+              <div className="mt-3">{panel}</div>
             ) : waited ? (
               <Quote>
                 <p className="flex items-start gap-2"><Hourglass className="mt-0.5 h-4 w-4 shrink-0" /> <span><b>Order submitted.</b> Your payment could not be confirmed instantly — our team will review it and deliver to <b>{email}</b>.</span></p>

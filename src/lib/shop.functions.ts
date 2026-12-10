@@ -248,6 +248,10 @@ export const getStorePayInfo = createServerFn({ method: "GET" }).handler(async (
     const { blockchainGateways } = await import("@/lib/blockchain.server");
     for (const gateway of await blockchainGateways()) map[`chain_${gateway.network}_address`] = gateway.enabled && gateway.verified ? gateway.address : "";
   } catch { /* Disabled until configuration is readable. */ }
+  try {
+    const { fingerprintSwitchOn } = await import("@/lib/chain-scan.server");
+    map["chain_fingerprint"] = (await fingerprintSwitchOn()) ? "1" : "";
+  } catch { map["chain_fingerprint"] = ""; }
   return map;
 });
 
@@ -273,9 +277,12 @@ const parseWebsiteOrderInput = (d: {
       const name = String(d.customer_name ?? "").trim().slice(0, 80);
       if (name.length < 2) throw new Error("Name is required");
       let txid = String(d.txid ?? "").trim().slice(0, 200);
-      if (txid.length < 4) throw new Error("Transaction ID / payment reference is required");
       const method = ["binance", "bybit", "usdt_bep20", "usdt_trc20", "chain_trc20", "chain_bep20"].includes(d.payment_method) ? d.payment_method : "binance";
-      if (method.startsWith("chain_")) txid = chainTxid(chainSchema.parse(method.replace("chain_", "")), txid);
+      // A blockchain order may arrive without a TXID: it is then paid by its unique amount
+      // (only while the admin switch is on — checked again when the order is created).
+      const byAmount = method.startsWith("chain_") && txid === "";
+      if (!byAmount && txid.length < 4) throw new Error("Transaction ID / payment reference is required");
+      if (method.startsWith("chain_") && !byAmount) txid = chainTxid(chainSchema.parse(method.replace("chain_", "")), txid);
       if (method === "bybit") {
         bybitTxidSchema.parse(txid);
       }
@@ -322,6 +329,11 @@ async function createWebsiteOrder(data: WebsiteOrderInput, owner: { telegram_id:
     const { supplierProductEnabled } = await import("@/lib/suppliers/visibility-guard.server");
     if (!(await supplierProductEnabled(supabaseAdmin, product))) throw new Error("Product is not available");
     const chainSnapshot = await assertWebsiteMethod(data.payment_method);
+    const byAmount = data.payment_method.startsWith("chain_") && !data.txid;
+    if (byAmount) {
+      const { fingerprintSwitchOn } = await import("@/lib/chain-scan.server");
+      if (!(await fingerprintSwitchOn())) throw new Error("Transaction ID / payment reference is required");
+    }
     // Details the product needs from the buyer are checked before the order exists.
     const { websiteCustomerInputs } = await import("@/lib/website-customer-inputs.server");
     const buyerInputs = await websiteCustomerInputs(String(product.id), data.customer_inputs);
@@ -365,10 +377,12 @@ async function createWebsiteOrder(data: WebsiteOrderInput, owner: { telegram_id:
       if (left < data.quantity) throw new Error(left > 0 ? `Only ${left} item(s) are available` : "Product is out of stock");
     }
 
-    let duplicateQuery = supabaseAdmin.from("orders").select("id").eq("txid", data.txid);
-    duplicateQuery = data.payment_method.startsWith("chain_") ? duplicateQuery.eq("payment_method", data.payment_method) : data.payment_method === "bybit" ? duplicateQuery.eq("payment_method", "bybit") : duplicateQuery.neq("payment_method", "bybit");
-    const dup = await duplicateQuery.maybeSingle();
-    if (dup.data) throw new Error("This transaction ID has already been used");
+    if (!byAmount) {
+      let duplicateQuery = supabaseAdmin.from("orders").select("id").eq("txid", data.txid);
+      duplicateQuery = data.payment_method.startsWith("chain_") ? duplicateQuery.eq("payment_method", data.payment_method) : data.payment_method === "bybit" ? duplicateQuery.eq("payment_method", "bybit") : duplicateQuery.neq("payment_method", "bybit");
+      const dup = await duplicateQuery.maybeSingle();
+      if (dup.data) throw new Error("This transaction ID has already been used");
+    }
 
     // Anti-spam: a buyer cannot pile up unverified orders while none are confirmed.
     const { count: openCount } = await supabaseAdmin
@@ -413,12 +427,30 @@ async function createWebsiteOrder(data: WebsiteOrderInput, owner: { telegram_id:
         customer_name: data.customer_name,
         customer_email: data.customer_email,
         payment_method: data.payment_method,
-        txid: data.txid,
+        txid: byAmount ? null : data.txid,
         meta: { ...paymentMeta, ...(buyerInputs ? { customer_inputs: buyerInputs } : {}) },
       })
-      .select("id,order_no")
+      .select("id,order_no,created_at")
       .maybeSingle();
     if (error) throw new Error(error.message);
+
+    if (byAmount && order?.id) {
+      // Reserve the unique payable amount for this order. Without one the order cannot be
+      // paid by amount, so it is closed instead of leaving the buyer with nothing to pay.
+      const { reserveFingerprint } = await import("@/lib/chain-scan.server");
+      const expiresAt = new Date(Date.parse(String(order.created_at)) + 30 * 60_000).toISOString();
+      const fp = await reserveFingerprint({
+        network: chainSchema.parse(data.payment_method.replace("chain_", "")), address: chainSnapshot,
+        telegramId: owner?.telegram_id ?? 0, orderId: String(order.id), base: unit * data.quantity, kind: "order", expiresAt,
+      });
+      const tagged = fp ? await supabaseAdmin.rpc("order_meta_merge", { p_order: order.id, p_patch: { chain_payable: fp.payable, chain_expires_at: expiresAt } }) : null;
+      if (!fp || tagged?.error) {
+        await supabaseAdmin.from("orders").update({ status: "cancelled" }).eq("id", order.id).eq("status", "pending");
+        throw new Error("USDT payment could not be prepared right now. Please try again in a minute.");
+      }
+      const { orderAccessToken } = await import("@/lib/order-access.server");
+      return { order_no: order.order_no as number, token: orderAccessToken(order.order_no as number, data.customer_email) };
+    }
 
     // Check the typed ID against real Binance history right away; the admin
     // panel shows the result (found / not found) before anyone delivers.
@@ -628,7 +660,7 @@ export const getOrderConfirmation = createServerFn({ method: "POST" })
     const { data: row } = await supabaseAdmin
       .from("orders")
       .select(
-        "order_no,product_name,quantity,unit_price,total,discount,status,delivery_type,delivered_content,payment_method,txid,created_at,customer_name,customer_email",
+        "order_no,product_name,quantity,unit_price,total,discount,status,delivery_type,delivered_content,payment_method,txid,created_at,customer_name,customer_email,meta",
       )
       .eq("order_no", data.order_no)
       .eq("source", "website")
@@ -660,8 +692,44 @@ export const getOrderConfirmation = createServerFn({ method: "POST" })
       };
     }
 
-    const { customer_email, ...safe } = row as any;
-    return { order: safe, wallet };
+    // Raw meta never reaches the buyer; only the amount they must send for a by-amount USDT order.
+    const { customer_email, meta: rawMeta, ...safe } = row as any;
+    const meta = (rawMeta ?? {}) as Record<string, any>;
+    const paid = meta["paid"] === true || Boolean(meta["paid_at"]);
+    const chain_payment = String(safe.payment_method ?? "").startsWith("chain_") && typeof meta["chain_payable"] === "string" && safe.status === "pending" && !paid
+      ? { payable: String(meta["chain_payable"]), address: String(meta["chain_address"] ?? ""), network: String(safe.payment_method).replace("chain_", "").toUpperCase(), expires_at: String(meta["chain_expires_at"] ?? "") }
+      : null;
+    return { order: { ...safe, paid, by_amount: typeof meta["chain_payable"] === "string" }, wallet, chain_payment };
+  });
+
+/** "Check payment" on the order page: scan the receiving address now for this by-amount USDT order. */
+export const checkOrderChainPayment = createServerFn({ method: "POST" })
+  .inputValidator((d: { order_no: number | string; email: string; token?: string }) => ({
+    order_no: Number(d.order_no),
+    email: String(d.email ?? "").trim().toLowerCase().slice(0, 160),
+    token: String(d.token ?? "").slice(0, 64),
+  }))
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: row } = await supabaseAdmin.from("orders").select("id,status,payment_method,customer_email,meta").eq("order_no", data.order_no).eq("source", "website").maybeSingle();
+    if (!row || String(row.customer_email ?? "").toLowerCase() !== data.email) throw new Error("Order not found");
+    const { verifyOrderAccessToken, callerEmail } = await import("@/lib/order-access.server");
+    if (!(verifyOrderAccessToken(data.order_no, data.email, data.token) || (await callerEmail()) === data.email)) throw new Error("Order not found");
+    const meta = (row.meta ?? {}) as Record<string, any>;
+    const method = String(row.payment_method ?? "");
+    if (meta["paid"] === true) return { paid: true, message: "Payment confirmed." };
+    if (!method.startsWith("chain_") || typeof meta["chain_payable"] !== "string" || row.status !== "pending") return { paid: false, message: "This order is not waiting for a USDT payment." };
+    // One scan per order every 10 seconds is plenty; the background check runs anyway.
+    const last = Date.parse(String(meta["chain_check_at"] ?? ""));
+    if (Number.isFinite(last) && Date.now() - last < 10_000) return { paid: false, message: "Checked a moment ago — please try again in a few seconds." };
+    await supabaseAdmin.rpc("order_meta_merge", { p_order: row.id, p_patch: { chain_check_at: new Date().toISOString() } });
+    const { scanChainDeposits } = await import("@/lib/chain-scan.server");
+    const { settleChainFingerprint, reportChainReview } = await import("@/lib/bot/engine.server");
+    const { keepAlive } = await import("@/lib/bg.server");
+    await keepAlive(scanChainDeposits(settleChainFingerprint, chainSchema.parse(method.replace("chain_", "")), reportChainReview).catch(() => {}));
+    const { data: fresh } = await supabaseAdmin.from("orders").select("meta").eq("id", row.id).maybeSingle();
+    const now = ((fresh?.meta ?? {}) as Record<string, any>)["paid"] === true;
+    return { paid: now, message: now ? "Payment confirmed." : "No matching transfer yet. A transfer can take 1–3 minutes to become final — try again shortly." };
   });
 
 /** Email-only website account: add funds to the website wallet. Same gateways, TXID rules and verification as product checkout. */
@@ -680,6 +748,7 @@ export const placeWebsiteTopup = createServerFn({ method: "POST" })
     if (prof.telegram_id) throw new Error("Your Telegram wallet is connected — use the Deposit page for the bot wallet.");
     const email = String(prof.email ?? "").trim().toLowerCase();
     if (!email) throw new Error("Your account has no email.");
+    if (!data.txid) throw new Error("Transaction ID / payment reference is required");
     const chainSnapshot = await assertWebsiteMethod(data.payment_method);
 
     let dupQ = supabaseAdmin.from("orders").select("id").eq("txid", data.txid);

@@ -480,6 +480,189 @@ export type Database = {
         }
         Relationships: []
       }
+      chain_fingerprints: {
+        Row: {
+          address: string
+          base_amount: number
+          code: number
+          created_at: string
+          deposit_id: string | null
+          expires_at: string
+          fee_cap: number
+          id: string
+          matched_at: string | null
+          matched_txid: string | null
+          network: string
+          order_id: string | null
+          payable_amount: number
+          received_amount: number | null
+          settled_at: string | null
+          status: string
+          target: string
+          telegram_id: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          address: string
+          base_amount: number
+          code: number
+          created_at?: string
+          deposit_id?: string | null
+          expires_at: string
+          fee_cap: number
+          id?: string
+          matched_at?: string | null
+          matched_txid?: string | null
+          network: string
+          order_id?: string | null
+          payable_amount: number
+          received_amount?: number | null
+          settled_at?: string | null
+          status?: string
+          target: string
+          telegram_id?: number
+          updated_at?: string
+        }
+        Update: {
+          address?: string
+          base_amount?: number
+          code?: number
+          created_at?: string
+          deposit_id?: string | null
+          expires_at?: string
+          fee_cap?: number
+          id?: string
+          matched_at?: string | null
+          matched_txid?: string | null
+          network?: string
+          order_id?: string | null
+          payable_amount?: number
+          received_amount?: number | null
+          settled_at?: string | null
+          status?: string
+          target?: string
+          telegram_id?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "chain_fingerprints_deposit_id_fkey"
+            columns: ["deposit_id"]
+            isOneToOne: false
+            referencedRelation: "binance_deposits"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "chain_fingerprints_network_fkey"
+            columns: ["network"]
+            isOneToOne: false
+            referencedRelation: "blockchain_gateways"
+            referencedColumns: ["network"]
+          },
+          {
+            foreignKeyName: "chain_fingerprints_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      chain_incoming_transfers: {
+        Row: {
+          amount: number
+          created_at: string
+          fingerprint_id: string | null
+          network: string
+          occurred_at: string
+          reason: string
+          receiver: string
+          resolution: string
+          resolved_at: string | null
+          resolved_by: string | null
+          sender: string
+          status: string
+          txid: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          created_at?: string
+          fingerprint_id?: string | null
+          network: string
+          occurred_at: string
+          reason?: string
+          receiver: string
+          resolution?: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          sender?: string
+          status?: string
+          txid: string
+          updated_at?: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          fingerprint_id?: string | null
+          network?: string
+          occurred_at?: string
+          reason?: string
+          receiver?: string
+          resolution?: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          sender?: string
+          status?: string
+          txid?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "chain_incoming_transfers_fingerprint_id_fkey"
+            columns: ["fingerprint_id"]
+            isOneToOne: false
+            referencedRelation: "chain_fingerprints"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "chain_incoming_transfers_network_fkey"
+            columns: ["network"]
+            isOneToOne: false
+            referencedRelation: "blockchain_gateways"
+            referencedColumns: ["network"]
+          },
+        ]
+      }
+      chain_scan_state: {
+        Row: {
+          network: string
+          scan_cursor: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          network: string
+          scan_cursor: number
+          updated_at?: string
+        }
+        Update: {
+          network?: string
+          scan_cursor?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "chain_scan_state_network_fkey"
+            columns: ["network"]
+            isOneToOne: true
+            referencedRelation: "blockchain_gateways"
+            referencedColumns: ["network"]
+          },
+        ]
+      }
       coupons: {
         Row: {
           amount_off: number
@@ -3035,6 +3218,10 @@ export type Database = {
         Returns: string
       }
       expire_bot_checkouts: { Args: { _cutoff: string }; Returns: number }
+      expire_chain_fingerprints: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       expire_payment_attempts: {
         Args: Record<PropertyKey, never>
         Returns: number
@@ -3107,6 +3294,10 @@ export type Database = {
         Returns: undefined
       }
       manual_payment_reserved: { Args: { _txid: string }; Returns: boolean }
+      match_chain_transfer: {
+        Args: { _network: string; _txid: string }
+        Returns: Json
+      }
       order_meta_merge: {
         Args: { p_order: string; p_patch: Json }
         Returns: undefined
@@ -3275,6 +3466,19 @@ export type Database = {
         }
         Returns: number
       }
+      reserve_chain_fingerprint: {
+        Args: {
+          _address: string
+          _base: number
+          _deposit_id: string
+          _expires_at: string
+          _fee_cap: number
+          _network: string
+          _order_id: string
+          _telegram_id: number
+        }
+        Returns: Json
+      }
       reserve_closed_payment: {
         Args: { _cutoff: string; _kind: string; _tx: string }
         Returns: undefined
@@ -3354,6 +3558,10 @@ export type Database = {
       }
       settle_bybit_website: {
         Args: { _amount: number; _order_id: string; _txid: string }
+        Returns: Json
+      }
+      settle_chain_fingerprint: {
+        Args: { _deliverable?: boolean; _fingerprint_id: string }
         Returns: Json
       }
       settle_payment_wallet: {
