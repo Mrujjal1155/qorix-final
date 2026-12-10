@@ -2,6 +2,8 @@
 
 hi
 
+Live at https://qorixlab.com — deploys automatically from main via GitHub Actions.
+
 This project was built with [Lovable](https://lovable.dev).
 
 ## Build with Lovable
