@@ -50,7 +50,9 @@ const { drainLiveUpdates } = await import("../../src/lib/live-update.server");
 test("scheduled sender uses each exact purchased product icon across bot, website and reseller sales", async () => {
   expect(await drainLiveUpdates()).toEqual({ sent: 3 });
   expect(sent.map((s) => s.keyboard[0][0].icon_custom_emoji_id)).toEqual(["5204116184986844054", "5304116184986844055", undefined]);
-  expect(sent.map((s) => s.keyboard[0][0].url)).toEqual(Array(3).fill("https://t.me/QORIX3_bot"));
+  expect(sent.map((s) => s.keyboard[0][0].url)).toEqual([0, 1, 2].map((i) => `https://t.me/QORIX3_bot?start=p_product-${i}`));
+  expect(sent.map((s) => s.keyboard[0][1].url)).toEqual([0, 1, 2].map((i) => `https://qorixlab.com/store/product-${i}`));
+  expect(sent.every((s) => s.keyboard.length === 1 && s.keyboard[0].length === 2)).toBe(true);
   expect(rows.map((r) => r.status)).toEqual(["sent", "sent", "sent"]);
   expect(reads).toEqual([
     { table: "orders", columns: "id,product_id", values: ids },

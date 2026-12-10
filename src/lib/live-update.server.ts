@@ -2,6 +2,8 @@
 import { buildLivePost, LIVE_EMOJI_SLOTS, livePostKeyboard, type LiveKind } from "@/lib/live-update";
 import { liveDestinations, liveFailure, type LiveEventKind } from "@/lib/live-update-delivery";
 import type { TgResult } from "@/lib/telegram.server";
+import { productWebsiteUrl } from "@/lib/bot/channel-product-buttons";
+import { siteUrlFor } from "@/lib/site-url";
 
 async function adminDb() {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -23,11 +25,11 @@ async function loadLiveSettings(db: any) {
 
 // Resolve by order/product IDs, never product name: same-name products can
 // have different icons. Batch reads keep the notification tick bounded.
-async function loadPurchaseIcons(db: any, rows: any[]): Promise<Map<string, string>> {
+async function loadPurchaseIcons(db: any, rows: any[]): Promise<Map<string, { emojiId: string; productId: string }>> {
   const orderIds = [...new Set(rows
     .filter((r) => r.kind === "purchase" && /^order:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(r.ref ?? "")))
     .map((r) => String(r.ref).slice(6)))];
-  const icons = new Map<string, string>();
+  const icons = new Map<string, { emojiId: string; productId: string }>();
   if (!orderIds.length) return icons;
   const { data: orders, error: orderError } = await db.from("orders").select("id,product_id").in("id", orderIds);
   if (orderError) throw new Error("Could not load purchase icons");
@@ -37,7 +39,10 @@ async function loadPurchaseIcons(db: any, rows: any[]): Promise<Map<string, stri
     .select("id,telegram_custom_emoji_id").in("id", productIds);
   if (productError) throw new Error("Could not load purchase icons");
   const byProduct = new Map<string, string>((products ?? []).map((p: any) => [String(p.id), String(p.telegram_custom_emoji_id ?? "")]));
-  for (const order of orders ?? []) icons.set(`order:${order.id}`, byProduct.get(String(order.product_id)) ?? "");
+  for (const order of orders ?? []) {
+    const productId = String(order.product_id ?? "");
+    if (productId) icons.set(`order:${order.id}`, { productId, emojiId: byProduct.get(productId) ?? "" });
+  }
   return icons;
 }
 
@@ -81,8 +86,9 @@ export async function drainLiveUpdates(limit = 20) {
       .select("id");
     if (!claimed?.length) continue;
     const text = buildLivePost(kind, { ...(r.payload ?? {}), ...(eventKind === "payment" ? { paymentOnly: true } : {}) }, new Date(r.created_at), emoji);
-    // Purchase posts carry a tappable Buy Now button straight into the bot.
-    const keyboard = livePostKeyboard(kind, bot, purchaseIcons.get(r.ref));
+    const product = purchaseIcons.get(r.ref);
+    const keyboard = livePostKeyboard(kind, bot, product?.emojiId, product?.productId,
+      productWebsiteUrl(siteUrlFor("/"), product?.productId));
     const deliveryErrors: Record<string, { status: string; delay: number; description: string }> = { ...(r.delivery_errors ?? {}) };
     for (const destination of ["general", "live"] as const) {
       const target = targets[destination];
@@ -148,7 +154,8 @@ export async function sendLiveTestPost(kind: LiveKind) {
     new Date(),
     emoji,
   );
-  const keyboard = livePostKeyboard(kind, bot);
+  // The sample has no real purchased product; both buttons open their stores.
+  const keyboard = livePostKeyboard(kind, bot, undefined, undefined, siteUrlFor("/"));
   const res = await sendAlertMessage(channel, text, keyboard);
   return res.ok ? { ok: true } : { ok: false, error: res.description ?? "Telegram rejected the post" };
 }

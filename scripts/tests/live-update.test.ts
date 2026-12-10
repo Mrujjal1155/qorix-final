@@ -2,6 +2,22 @@ import { describe, expect, test } from "bun:test";
 import { buildLivePost, livePostKeyboard, maskId, maskName, paymentLabel } from "../../src/lib/live-update";
 
 describe("live update channel posts", () => {
+  test("purchase posts open the same product in bot and website in one row", () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const kb = livePostKeyboard("purchase", "@QORIX3_bot", "5204116184986844054", id, `https://qorixlab.com/store/${id}`);
+    expect(kb).toHaveLength(1);
+    expect(kb?.[0]).toHaveLength(2);
+    expect(kb?.[0]?.[0]?.url).toBe(`https://t.me/QORIX3_bot?start=p_${id}`);
+    expect(kb?.[0]?.[0]?.style).toBe("primary");
+    expect(kb?.[0]?.[0]?.icon_custom_emoji_id).toBe("5204116184986844054");
+    expect(kb?.[0]?.[1]?.url).toBe(`https://qorixlab.com/store/${id}`);
+    expect(kb?.[0]?.[1]?.style).toBe("success");
+  });
+  test("topup and member never receive purchase buttons even with product links", () => {
+    for (const kind of ["topup", "member"] as const) {
+      expect(livePostKeyboard(kind, "QORIX3_bot", null, "product-1", "https://qorixlab.com/store/product-1")).toBeUndefined();
+    }
+  });
   test("purchase posts get a Buy Now button that opens the bot", () => {
     const kb = livePostKeyboard("purchase", "QORIX3_bot");
     expect(kb?.[0]?.[0]?.url).toBe("https://t.me/QORIX3_bot");

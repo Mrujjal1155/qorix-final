@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Add the shared bot/website product buttons beneath Thank You for Your Purchase posts; same-product IDs and Premium icon preserved, masked text/destinations/pacing/receipts unchanged. All 26 focused builder/sender tests pass and preview build OK; no real Telegram sends, so actual Telegram appearance remains unverified.
+
 - [x] Add an admin-only Redeem code sent marker in order cards and table, requiring nonempty redeem/invite input plus a supplier-confirmed waiting reference or completed delivery; do not expose codes or change purchases/payments.
 - [ ] Verify the marker on real signed-in admin orders; external unmanaged authentication prevents sandbox sign-in. Publication requires separate permission.
 

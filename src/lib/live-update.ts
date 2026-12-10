@@ -1,6 +1,7 @@
 // Pure builder for public "LIVE update" channel posts. No I/O here so tests,
 // admin preview and the sender share one format.
 import { escapeHtml } from "@/lib/bot/richtext";
+import { channelProductRow } from "@/lib/bot/channel-product-buttons";
 
 export type LiveKind = "purchase" | "topup" | "member";
 export type LivePayload = {
@@ -126,21 +127,22 @@ export function buildLivePost(
 export type LiveButton = { text: string; url: string; style?: "primary" | "success" | "danger" | "default"; icon_custom_emoji_id?: string };
 
 /**
- * Purchase posts get one tappable Buy Now button that opens the bot;
- * top-up and member posts stay plain. No username → no button.
+ * Purchase posts share the product-alert row: bot left, website right.
+ * Top-up and member posts stay plain; missing destinations are omitted.
  */
 export function livePostKeyboard(
   kind: LiveKind,
   botUsername: string | undefined | null,
   productEmojiId?: string | null,
+  productId?: string | null,
+  websiteUrl?: string | null,
 ): LiveButton[][] | undefined {
   const bot = String(botUsername ?? "").replace(/^@/, "").trim();
-  if (kind !== "purchase" || !bot) return undefined;
-  const icon = String(productEmojiId ?? "").trim();
-  return [[{
-    text: "Buy Now",
-    url: `https://t.me/${bot}`,
-    style: "primary",
-    ...(/^\d{5,25}$/.test(icon) ? { icon_custom_emoji_id: icon } : {}),
-  }]];
+  if (kind !== "purchase") return undefined;
+  const id = String(productId ?? "").trim();
+  return channelProductRow({
+    botUrl: bot ? `https://t.me/${bot}${id ? `?start=p_${id}` : ""}` : null,
+    websiteUrl,
+    botEmojiId: productEmojiId ?? null,
+  });
 }
