@@ -4,11 +4,10 @@ import { createFileRoute } from "@tanstack/react-router";
 // site's own webhook URL and returns no user data.
 async function run(request: Request) {
   const { ensureWebhook } = await import("@/lib/bot/ensure-webhook.server");
-  const { canonicalOrigin } = await import("@/lib/site-url");
-  const origin = canonicalOrigin(new URL(request.url).origin);
-  // Always renew the registration here. Telegram does not expose the saved
-  // secret, so a URL can look correct while still sending an outdated secret.
-  const result = await ensureWebhook(origin, true);
+  // Always renew the registration here, using the configured production URL.
+  // The request origin behind a reverse proxy is http://, which Telegram
+  // rejects for webhooks, so it must never be used to build the webhook URL.
+  const result = await ensureWebhook(undefined, true);
   return Response.json(result, { status: result.ok ? 200 : 503 });
 }
 
