@@ -12,6 +12,7 @@ mock.module("@/integrations/supabase/client.server", () => ({ supabaseAdmin: {
     let selected = "";
     let wanted: unknown[] | undefined;
     const filters: Record<string, unknown> = {};
+    let only: unknown[] | undefined;
     const result = () => {
       if (table === "bot_settings") return { data: [{ key: "live_channel_id", value: "@test" }, { key: "bot_username", value: "QORIX3_bot" }] };
       if (table === "orders") {
@@ -25,7 +26,7 @@ mock.module("@/integrations/supabase/client.server", () => ({ supabaseAdmin: {
       if (table === "live_update_events") {
         // Fail if the sender ever requests a nonexistent event key column.
         if (selected.includes("event_key")) throw new Error("Unknown column event_key");
-        const found = rows.filter((r: any) => Object.entries(filters).every(([k, v]) => r[k] === v));
+        const found = rows.filter((r: any) => Object.entries(filters).every(([k, v]) => r[k] === v) && (!only || only.includes(r.ref)));
         if (update) found.forEach((r) => Object.assign(r, update));
         return { data: found, error: null };
       }
@@ -34,7 +35,7 @@ mock.module("@/integrations/supabase/client.server", () => ({ supabaseAdmin: {
     const chain: any = {
       select: (columns: string) => { selected = columns; return chain; },
       eq: (key: string, value: unknown) => { filters[key] = value; return chain; },
-      in: (_key: string, values: unknown[]) => { wanted = values; return chain; },
+      in: (key: string, values: unknown[]) => { wanted = values; if (key === "ref") only = values; return chain; },
       update: (value: unknown) => { update = value; return chain; },
       or: () => chain, order: () => chain, limit: () => chain, lte: () => chain,
       then: (resolve: any, reject: any) => Promise.resolve().then(result).then(resolve, reject),
@@ -69,4 +70,17 @@ test("icon lookup failure keeps events pending for retry without posting a wrong
     expect(sent.length).toBe(before);
   } finally { iconFailure = false; }
   expect(await drainLiveUpdates()).toEqual({ sent: 3 });
+});
+test("a website order posts its own card at once, and the scheduled tick never repeats it", async () => {
+  rows.forEach((r) => { r.status = "pending"; r.live_sent = false; });
+  const { postOrderCardsNow } = await import("../../src/lib/live-update.server");
+  const before = sent.length;
+  await postOrderCardsNow(ids[1]);
+  expect(sent.length).toBe(before + 1);
+  expect(sent[sent.length - 1].keyboard[0][1].url).toBe("https://qorixlab.com/store/product-1");
+  expect(rows.map((r) => r.status)).toEqual(["pending", "sent", "pending"]);
+  await postOrderCardsNow(ids[1]);
+  expect(sent.length).toBe(before + 1);
+  expect(await drainLiveUpdates()).toEqual({ sent: 2 });
+  expect(sent.length).toBe(before + 3);
 });

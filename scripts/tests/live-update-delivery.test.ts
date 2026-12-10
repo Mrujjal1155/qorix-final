@@ -29,3 +29,10 @@ test("uncertain delivery is reviewed rather than blindly repeated", () => {
   expect(liveFailure({})).toEqual({ status: "review", delay: 0 });
   expect(liveFailure({ error_code: 403 }).status).toBe("failed");
 });
+test("with the admin switches saved, website sales reach General Chat and an instant bot sale is not posted twice", () => {
+  const routes = JSON.stringify({ general: { live_purchase: true, live_payment: true }, updates: {}, channel: {}, dm: {} });
+  const saved = { notify_routes: routes, announce_chat_id: "-1004204339897", live_channel_id: "-1002587419870" };
+  expect(liveDestinations({ kind: "purchase", general_enabled: true }, saved).general).toBe("-1004204339897");
+  expect(liveDestinations({ kind: "purchase", general_enabled: false }, saved).general).toBe("");
+  expect(liveDestinations({ kind: "payment", general_enabled: true }, saved).general).toBe("-1004204339897");
+});

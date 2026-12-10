@@ -49,6 +49,21 @@ export async function enqueueProcessingPost(orderId: string) {
     }, { onConflict: "ref", ignoreDuplicates: true });
   } catch (e) {
     console.error("[live processing post]", orderId, e);
+    return;
+  }
+  await postOrderCardsNow(orderId);
+}
+
+/**
+ * Post this order's queued group cards right away (the way a bot checkout posts
+ * its own), instead of waiting for the next scheduled tick. It goes through the
+ * same claim as the tick, so a card is never posted twice. Never throws.
+ */
+export async function postOrderCardsNow(orderId: string) {
+  try {
+    await drainLiveUpdates(4, [`processing:${orderId}`, `order:${orderId}`]);
+  } catch (e) {
+    console.error("[live order post]", orderId, e);
   }
 }
 
@@ -82,17 +97,20 @@ async function loadPurchaseIcons(db: any, rows: any[]): Promise<Map<string, { em
   return icons;
 }
 
-export async function drainLiveUpdates(limit = 20) {
+export async function drainLiveUpdates(limit = 20, refs?: string[]) {
   const db = await adminDb();
   const { map, emoji, bot } = await loadLiveSettings(db);
   // Older deployed senders must not mistake payment-only cards for delivered
   // purchases. Only this compatible sender releases those future events.
   const { error: releaseError } = await db.from("live_update_events").update({ status: "pending" }).eq("status", "awaiting_sender").eq("kind", "payment");
   if (releaseError) throw new Error("Could not release verified payment alerts");
-  const { data: rows } = await db
+  let pending = db
     .from("live_update_events")
     .select("id,ref,kind,payload,created_at,attempts,live_sent,general_sent,general_enabled,delivery_errors")
-    .eq("status", "pending")
+    .eq("status", "pending");
+  // An order that just changed posts its own cards now; everything else waits for the tick.
+  if (refs?.length) pending = pending.in("ref", refs);
+  const { data: rows } = await pending
     .lte("next_attempt_at", new Date().toISOString())
     .order("created_at", { ascending: true })
     .limit(limit);

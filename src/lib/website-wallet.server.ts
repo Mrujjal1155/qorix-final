@@ -43,6 +43,8 @@ export async function deliverWebsiteWalletOrder(orderId: string) {
     if (error) throw error;
     const { sendWebsiteOrderDelivery } = await import("@/lib/website-order-delivery.server");
     await sendWebsiteOrderDelivery(orderId).catch(() => false);
+    const { postOrderCardsNow } = await import("@/lib/live-update.server");
+    await postOrderCardsNow(orderId);
   } catch (error) {
     console.error("[website-wallet] delivery needs review", orderId, error);
     // Never replay an uncertain supplier buy. The paid row and wallet debit remain visible.

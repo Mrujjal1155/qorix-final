@@ -14,7 +14,9 @@ export function liveDestinations(
     const nk = event.kind === "purchase" ? "live_purchase" : event.kind === "member" ? "live_member" : "live_payment";
     const blocked = (slot: string) => ["failed", "review"].includes(event.delivery_errors?.[slot]?.status ?? "");
     const liveTargets = (["updates", "channel"] as const).filter((d) => matrix[d][nk]).map((d) => notifyChatId(settings, d)).filter(Boolean);
-    const generalId = matrix.general[nk] ? notifyChatId(settings, "general") : "";
+    // A sale that already posted its own General Chat card at checkout (instant bot
+    // or reseller delivery) is not general_enabled; the queue must not post it again.
+    const generalId = matrix.general[nk] && (event.kind !== "purchase" || event.general_enabled) ? notifyChatId(settings, "general") : "";
     const uniqueLive = [...new Set(liveTargets)].filter((id) => id !== generalId || !matrix.general[nk]);
     return {
       live: !event.live_sent && !blocked("live") ? (uniqueLive[0] ?? "") : "",

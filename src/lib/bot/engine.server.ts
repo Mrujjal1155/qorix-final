@@ -3667,11 +3667,18 @@ async function orderSaleCard(orderId: string, queuedDelivery: boolean, processin
     else if (o.status !== "completed") return { ok: false };
     // Website completions are delivered by the DB-triggered live event queue,
     // not by each fulfil/retry callback (which could repeat or miss a post).
-    if (o.source === "website" && !queuedDelivery) return { ok: true, queued: true };
+    if (o.source === "website" && !queuedDelivery) {
+      const { postOrderCardsNow } = await import("@/lib/live-update.server");
+      await postOrderCardsNow(orderId);
+      return { ok: true, queued: true };
+    }
     // An order that posted a "processing" card gets its delivered card from the queue (both groups, once).
     if (!queuedDelivery) {
-      const { hasProcessingPost } = await import("@/lib/live-update.server");
-      if (await hasProcessingPost(orderId)) return { ok: true, queued: true };
+      const { hasProcessingPost, postOrderCardsNow } = await import("@/lib/live-update.server");
+      if (await hasProcessingPost(orderId)) {
+        await postOrderCardsNow(orderId);
+        return { ok: true, queued: true };
+      }
     }
     const src: SaleSource =
       o.source === "api_bot" ? "api_bot" : o.source === "api_website" ? "api_website"

@@ -53,6 +53,8 @@ export async function fulfillWebsiteOrder(orderId: string): Promise<{ ok: boolea
       return { ok: false, reason: 'Incomplete delivery requires review.' };
     const { sendWebsiteOrderDelivery } = await import('@/lib/website-order-delivery.server');
     await sendWebsiteOrderDelivery(orderId).catch(() => false);
+    const { postOrderCardsNow } = await import('@/lib/live-update.server');
+    await postOrderCardsNow(orderId);
     return { ok: true };
   } catch (failure) {
     const reason = failure instanceof Error ? failure.message : 'Delivery needs review';
