@@ -30,11 +30,13 @@ export function cardToTable(text: string): string {
 export function saleTable(o: {
   tag: string; label: string; userIcon: string; who: string; qtyIcon: string; qty: number;
   productIcon: string; product: string; doneIcon: string;
+  /** Paid and waiting at the supplier: never claim a delivery that has not happened. */
+  processing?: boolean;
 }): string {
   const r = (l: string, v: string) => `<tr><td>${l}</td><td align="right">${v}</td></tr>`;
   return `<h3>${o.tag} ${o.label}</h3><table bordered striped compact>` +
-    r(`${o.userIcon} Customer`, `<b>${o.who}</b> just bought`) +
+    r(`${o.userIcon} Customer`, `<b>${o.who}</b> ${o.processing ? "just ordered" : "just bought"}`) +
     r(`${o.qtyIcon} Quantity`, `<b>${o.qty}×</b>`) +
     r(`${o.productIcon} Product`, `<b>${o.product}</b>`) +
-    `</table><p>${o.doneIcon} <i>Order delivered</i></p>`;
+    `</table><p>${o.processing ? "⏳ <i>Order received — processing</i>" : `${o.doneIcon} <i>Order delivered</i>`}</p>`;
 }

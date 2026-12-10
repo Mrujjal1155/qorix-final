@@ -30,6 +30,11 @@ export async function markSupplierPending(orderId: string, supplierId: string, c
     },
   });
   if (error) throw new Error("Supplier accepted the order but the reference could not be saved; review required (do not repurchase).");
+  // Group notice only; it can never undo the saved waiting mark.
+  try {
+    const { enqueueProcessingPost } = await import("@/lib/live-update.server");
+    await enqueueProcessingPost(orderId);
+  } catch { /* notice is best effort */ }
 }
 
 /** Read one waiting order back from the supplier and deliver, refund or keep waiting. */

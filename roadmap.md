@@ -411,3 +411,6 @@
 - [x] Paid-and-queued supplier orders wait instead of failing: scheduled GET-only readback delivers once or refunds once (reseller balance, bot wallet, website wallet; guest website orders notify the admin). Admin Retry on such an order only re-reads it.
 - [x] Buy Orders: "New buy order" and "Buy available" ask the admin for the required details, save them on the order and show a waiting purchase until the supplier delivers or refunds. Fourteen new rule tests plus supplier/reseller/website regressions pass; six bot test files fail exactly as before this change.
 - [ ] Verify with a real Qamify order (for example the 0.01 "API Manual Delivery Test" product) and in the signed-in admin/bot after separately approved publication; no real purchase, product edit or publication was made. Linked products receive their fields on the first supplier sync after publication.
+
+- [x] Supplier-waiting orders: completion post to General Chat for bot + reseller orders (once, through the live event queue)
+- [x] Supplier-waiting orders: masked "Order received – processing" post to General Chat and Thank You group on submit (one `processing:<order>` queue event). Not yet seen in the real groups.

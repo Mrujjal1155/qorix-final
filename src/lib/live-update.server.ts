@@ -23,12 +23,52 @@ async function loadLiveSettings(db: any) {
   return { map, channel: (map["live_channel_id"] ?? "").trim(), emoji, bot };
 }
 
+/** Order id behind an `order:<id>` (delivered) or `processing:<id>` (waiting) purchase event. */
+const liveOrderId = (ref: unknown) => String(ref).slice(String(ref).indexOf(":") + 1);
+
+/**
+ * Queue the masked "order received — processing" card for a paid order waiting
+ * at the supplier. One event per order (unique ref); never throws.
+ */
+export async function enqueueProcessingPost(orderId: string) {
+  try {
+    const db = await adminDb();
+    const { data: o } = await db.from("orders")
+      .select("id,order_no,telegram_id,user_id,reseller_id,customer_name,product_name,quantity,payment_method,source")
+      .eq("id", orderId).maybeSingle();
+    if (!o) return;
+    let name = "";
+    if (Number(o.telegram_id) > 0) {
+      const { data: u } = await db.from("bot_users").select("first_name,username").eq("telegram_id", o.telegram_id).maybeSingle();
+      name = String(u?.first_name ?? u?.username ?? "");
+    }
+    const uid = Number(o.telegram_id) > 0 ? String(o.telegram_id) : String(o.user_id ?? o.reseller_id ?? o.order_no ?? "");
+    await db.from("live_update_events").upsert({
+      kind: "purchase", ref: `processing:${o.id}`, general_enabled: true,
+      payload: { uid, name: name || String(o.customer_name ?? ""), product: o.product_name, qty: o.quantity, method: o.payment_method ?? "", source: o.source, processing: true },
+    }, { onConflict: "ref", ignoreDuplicates: true });
+  } catch (e) {
+    console.error("[live processing post]", orderId, e);
+  }
+}
+
+/** Let the delivered card of a supplier-completed bot/reseller order reach General Chat too (once, via the queue). */
+export async function enableGeneralPurchasePost(orderId: string) {
+  try {
+    const db = await adminDb();
+    await db.from("live_update_events").update({ general_enabled: true })
+      .eq("ref", `order:${orderId}`).eq("general_sent", false).eq("status", "pending");
+  } catch (e) {
+    console.error("[live general post]", orderId, e);
+  }
+}
+
 // Resolve by order/product IDs, never product name: same-name products can
 // have different icons. Batch reads keep the notification tick bounded.
 async function loadPurchaseIcons(db: any, rows: any[]): Promise<Map<string, { emojiId: string; productId: string }>> {
   const orderIds = [...new Set(rows
-    .filter((r) => r.kind === "purchase" && /^order:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(r.ref ?? "")))
-    .map((r) => String(r.ref).slice(6)))];
+    .filter((r) => r.kind === "purchase" && /^(order|processing):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(r.ref ?? "")))
+    .map((r) => liveOrderId(r.ref)))];
   const icons = new Map<string, { emojiId: string; productId: string }>();
   if (!orderIds.length) return icons;
   const { data: orders, error: orderError } = await db.from("orders").select("id,product_id").in("id", orderIds);
@@ -41,7 +81,7 @@ async function loadPurchaseIcons(db: any, rows: any[]): Promise<Map<string, { em
   const byProduct = new Map<string, string>((products ?? []).map((p: any) => [String(p.id), String(p.telegram_custom_emoji_id ?? "")]));
   for (const order of orders ?? []) {
     const productId = String(order.product_id ?? "");
-    if (productId) icons.set(`order:${order.id}`, { productId, emojiId: byProduct.get(productId) ?? "" });
+    if (productId) for (const prefix of ["order", "processing"]) icons.set(`${prefix}:${order.id}`, { productId, emojiId: byProduct.get(productId) ?? "" });
   }
   return icons;
 }
@@ -96,8 +136,10 @@ export async function drainLiveUpdates(limit = 20) {
       sends++;
       const res: TgResult | undefined = await (async () => {
         if (destination === "general" && eventKind === "purchase") {
-          const { announceOrderSale } = await import("@/lib/bot/engine.server");
-          return await announceOrderSale(String(r.ref).slice(6), true);
+          const { announceOrderSale, announceOrderProcessing } = await import("@/lib/bot/engine.server");
+          return String(r.ref).startsWith("processing:")
+            ? await announceOrderProcessing(liveOrderId(r.ref))
+            : await announceOrderSale(liveOrderId(r.ref), true);
         }
         const primary = await sendAlertMessage(target, text, keyboard);
         if (destination === "live" && primary.ok) {

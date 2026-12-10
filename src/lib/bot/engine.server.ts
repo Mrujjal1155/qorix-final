@@ -3495,7 +3495,7 @@ const SALE_TAGS: Record<SaleSource, [AlertIconKey, string]> = {
 };
 
 /** Group "new sale" post — one design for every sales channel. */
-export async function announcePurchase(user: any, product: any, qty: number, source: SaleSource = "bot", durableDelivery = false) {
+export async function announcePurchase(user: any, product: any, qty: number, source: SaleSource = "bot", durableDelivery = false, processing = false) {
   const s = await getSettings();
   const routed = durableDelivery && notifyRoute(s, "live_purchase").configured;
   if (!routed && (!s["announce_chat_id"] || !legacySwitchOn(s, "announce_sales"))) return { ok: false, error_code: 400, description: "Sales announcements disabled or destination missing" };
@@ -3504,7 +3504,7 @@ export async function announcePurchase(user: any, product: any, qty: number, sou
   const text = saleTable({
     tag: alertIcon(s, tagIcon), label: tagLabel, userIcon: alertIcon(s, "sale_user"), who,
     qtyIcon: alertIcon(s, "sale_qty"), qty, productIcon: productIconHtml(product),
-    product: escapeHtml(String(product?.name ?? "")), doneIcon: alertIcon(s, "sale_done"),
+    product: escapeHtml(String(product?.name ?? "")), doneIcon: alertIcon(s, "sale_done"), processing,
   });
   const keyboard = await channelProductButton(s, product);
   if (durableDelivery) {
@@ -3518,23 +3518,41 @@ export async function announcePurchase(user: any, product: any, qty: number, sou
   return { ok: true };
 }
 
-/** Announce a completed non-bot order (website / reseller API) by id. Never throws. */
+/** Announce a completed order by id. Never throws. */
 export async function announceOrderSale(orderId: string, queuedDelivery = false) {
+  return orderSaleCard(orderId, queuedDelivery, false);
+}
+
+/** "Order received — processing" card for a paid order waiting at the supplier. Never throws. */
+export async function announceOrderProcessing(orderId: string) {
+  return orderSaleCard(orderId, true, true);
+}
+
+async function orderSaleCard(orderId: string, queuedDelivery: boolean, processing: boolean) {
   try {
     const { data: o } = await (supabaseAdmin as any)
       .from("orders")
-      .select("id,product_id,quantity,source,customer_name,reseller_id,status")
+      .select("id,product_id,quantity,source,customer_name,reseller_id,status,telegram_id")
       .eq("id", orderId)
       .maybeSingle();
-    if (!o || o.status !== "completed") return { ok: false };
+    if (!o) return { ok: false };
+    // A processing card is only true while the order still waits; skip it quietly afterwards.
+    if (processing) { if (o.status !== "pending") return { ok: true, skipped: true }; }
+    else if (o.status !== "completed") return { ok: false };
     // Website completions are delivered by the DB-triggered live event queue,
     // not by each fulfil/retry callback (which could repeat or miss a post).
     if (o.source === "website" && !queuedDelivery) return { ok: true, queued: true };
     const src: SaleSource =
-      o.source === "api_bot" ? "api_bot" : o.source === "api_website" ? "api_website" : "website";
+      o.source === "api_bot" ? "api_bot" : o.source === "api_website" ? "api_website"
+        : o.source === "telegram" || o.source === "bot" ? "bot" : "website";
     const { data: p } = await (supabaseAdmin as any).from("products").select("*").eq("id", o.product_id).maybeSingle();
     if (!p) return { ok: false };
-    return await announcePurchase({ first_name: o.customer_name || "Customer" }, p, Number(o.quantity ?? 1), src, queuedDelivery);
+    let who: { username?: string; first_name?: string } = { first_name: o.customer_name || "Customer" };
+    if (src === "bot" && Number(o.telegram_id) > 0) {
+      const { data: u } = await (supabaseAdmin as any).from("bot_users").select("username,first_name").eq("telegram_id", o.telegram_id).maybeSingle();
+      if (u) who = u;
+    }
+    return await announcePurchase(who, p, Number(o.quantity ?? 1), src, queuedDelivery, processing);
   } catch (e) {
     console.error("[sale-announce]", e);
     return { ok: false, description: e instanceof Error ? e.message : String(e) };
@@ -6815,7 +6833,9 @@ async function fulfillCheckout(
           : undefined,
       );
     }
-    await announcePurchase(user, p, l.qty);
+    // A paid order waiting at the supplier gets the queued "processing" card instead;
+    // its delivered card follows when the supplier completes it.
+    if (!waitingSaved) await announcePurchase(user, p, l.qty);
   }
 
   // Referral commission is awarded by the database (referral_award) the moment an

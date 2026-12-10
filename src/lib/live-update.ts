@@ -12,6 +12,8 @@ export type LivePayload = {
   method?: string;
   source?: string;
   paymentOnly?: boolean;
+  /** Paid order still waiting at the supplier. */
+  processing?: boolean;
 };
 
 export const LIVE_EMOJI_SLOTS: { slot: string; glyph: string; label: string }[] = [
@@ -111,8 +113,8 @@ export function buildLivePost(
       `<p>${e("ok")} ${p.paymentOnly ? "Order payment verified successfully" : "Wallet credited successfully"}</p>` +
       `<p>${e("topup_shield")} <i>Secure &amp; verified payment</i></p>`;
   }
-  return `<h3>${e("buy_title")} Thank You for Your Purchase!</h3>` +
-    `<p>${e("buy_thanks")} <b>${name}</b>, thanks for shopping with us!</p>` +
+  return `<h3>${e("buy_title")} ${p.processing ? "Order Received!" : "Thank You for Your Purchase!"}</h3>` +
+    `<p>${e("buy_thanks")} <b>${name}</b>, ${p.processing ? "thanks for your order!" : "thanks for shopping with us!"}</p>` +
     table([
       [`${e("id")} ID`, maskId(p.uid)],
       [`${e("product")} Product`, `<b>${escapeHtml(String(p.product ?? ""))}</b>`],
@@ -120,7 +122,7 @@ export function buildLivePost(
       [`${e("paid")} Paid`, paymentLabel(p.method)],
       [`${e("time")} Time`, formatLiveTime(when)],
     ]) +
-    `<p>${e("buy_rocket")} Successfully delivered ${e("ok")}</p>`;
+    (p.processing ? `<p>⏳ <i>Processing — delivery is on the way</i></p>` : `<p>${e("buy_rocket")} Successfully delivered ${e("ok")}</p>`);
 }
 
 /** Minimal inline button shape shared with the Telegram keyboard type. */

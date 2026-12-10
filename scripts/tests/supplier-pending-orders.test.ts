@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 // In-memory orders table with the conditional claim the real queries rely on.
 let order: any;
 const credits: any[] = [], messages: any[] = [], notices: string[] = [], webhooks: any[] = [];
+const processingPosts: string[] = [], generalPosts: string[] = [];
 const supplier = { id: "s1", key: "qamify", name: "Qamify", base_url: "https://api.qamify.site", api_key: "fixture-not-a-real-key", is_enabled: true };
 
 const db = {
@@ -39,13 +40,18 @@ mock.module("@/lib/reseller/delivery-save.server", () => ({ saveResellerDelivery
   order = { ...order, status: "completed", delivered_content: content };
   return order;
 } }));
+mock.module("@/lib/live-update.server", () => ({
+  enqueueProcessingPost: async (id: string) => { processingPosts.push(id); },
+  enableGeneralPurchasePost: async (id: string) => { generalPosts.push(id); },
+}));
 mock.module("@/lib/reseller/webhook.server", () => ({ pushResellerOrderEvent: async (...a: unknown[]) => { webhooks.push(a); } }));
 
-const { checkPendingSupplierOrder } = await import("../../src/lib/suppliers/pending.server");
+const { checkPendingSupplierOrder, markSupplierPending } = await import("../../src/lib/suppliers/pending.server");
 
 const originalFetch = globalThis.fetch;
 const supplierSays = (o: any) => { globalThis.fetch = mock(async () => Response.json({ ok: true, order: { code: "RA-1", qty: 1, ...o } })) as unknown as typeof fetch; };
 beforeEach(() => {
+  processingPosts.length = 0; generalPosts.length = 0;
   credits.length = 0; messages.length = 0; notices.length = 0; webhooks.length = 0;
   order = { id: "o1", order_no: 77, status: "pending", source: "bot", telegram_id: 555, user_id: null, reseller_id: null, total: 5, quantity: 1,
     product_name: "Muse", meta: { paid: true, supplier_pending: { code: "RA-1", supplier_id: "s1", since: "x", checked_at: "x" } } };
@@ -121,4 +127,23 @@ test("an email-account website order is refunded to its website wallet", async (
   await checkPendingSupplierOrder("o1");
   expect(order.status).toBe("cancelled");
   expect(credits).toEqual([expect.objectContaining({ name: "profile_wallet_credit", _user_id: "u1", _amount: 5 })]);
+});
+
+test("an order that starts waiting at the supplier queues one processing group post", async () => {
+  await markSupplierPending("o1", "s1", "RA-9");
+  expect(order.meta.supplier_pending.code).toBe("RA-9");
+  expect(processingPosts).toEqual(["o1"]);
+});
+
+test("bot and reseller orders completed after waiting get their General Chat post once; website orders keep their own path", async () => {
+  supplierSays({ status: "completed", items: [{ content: "Tokens added to your account." }] });
+  await checkPendingSupplierOrder("o1");
+  await checkPendingSupplierOrder("o1");
+  expect(generalPosts).toEqual(["o1"]);
+
+  generalPosts.length = 0;
+  order = { ...order, status: "pending", source: "api_website", telegram_id: 0, reseller_id: "r1",
+    meta: { paid: true, supplier_pending: { code: "RA-1", supplier_id: "s1", since: "x", checked_at: "x" } } };
+  await checkPendingSupplierOrder("o1");
+  expect(generalPosts).toEqual(["o1"]);
 });

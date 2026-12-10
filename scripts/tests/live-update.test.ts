@@ -77,3 +77,15 @@ describe("live update channel posts", () => {
     expect(buildLivePost("member", { uid: "1" }, d)).toContain("Welcome to the Family!");
   });
 });
+
+test("a processing purchase post never claims delivery and keeps the buyer masked", () => {
+  const waiting = buildLivePost("purchase", { uid: "2808123968", name: "Ahmed", product: "Muse AI 30B", qty: 1, method: "wallet", processing: true }, new Date());
+  expect(waiting).toContain("Order Received!");
+  expect(waiting).toContain("Processing");
+  expect(waiting).not.toContain("delivered");
+  expect(waiting).not.toContain("2808123968");
+  expect(waiting).not.toContain("Ahmed");
+  const done = buildLivePost("purchase", { uid: "2808123968", name: "Ahmed", product: "Muse AI 30B", qty: 1, method: "wallet" }, new Date());
+  expect(done).toContain("Successfully delivered");
+});
+
