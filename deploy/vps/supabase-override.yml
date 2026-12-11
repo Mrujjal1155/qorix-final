@@ -21,6 +21,11 @@ services:
     container_name: qorixlab-kong
     ports: !override
       - "127.0.0.1:8001:8000"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   supavisor:
     container_name: qorixlab-pooler
