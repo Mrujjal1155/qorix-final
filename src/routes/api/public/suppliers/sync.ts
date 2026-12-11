@@ -21,15 +21,6 @@ async function run({ request }: { request: Request }) {
   const watch = startBuyWatch().catch((e) => console.error("Supplier buy watch failed:", e));
   const { backgroundWaitUntil } = await import("@/lib/bg.server");
   const watchInBackground = backgroundWaitUntil(watch);
-  // Hosts whose scheduler only calls this route still get the once-a-minute
-  // delivery tick (waiting supplier orders, group alerts, payment rechecks).
-  try {
-    const { startNotifyTickIfDue } = await import("@/lib/notify-tick.server");
-    const tick = startNotifyTickIfDue();
-    if (tick) backgroundWaitUntil(tick);
-  } catch (e) {
-    console.error("Notify tick could not start:", e);
-  }
   const { maybeAutoSyncSuppliers } = await import("@/lib/suppliers/sync.server");
   try {
     const res = await maybeAutoSyncSuppliers();
