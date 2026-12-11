@@ -29,10 +29,10 @@ while true; do
   fi
 
   if [ $((i % 4)) -eq 0 ]; then
-    curl -sS -m 55 -X POST \
+    ( curl -sS -m 110 -X POST \
       -H "x-cron-secret: ${CRON_SECRET}" \
       "$APP/api/public/cron/run" >/dev/null 2>&1 \
-      || echo "[cron] $(date -u +%FT%TZ) job run call failed"
+      || echo "[cron] $(date -u +%FT%TZ) job run call failed" ) &
   fi
 
   i=$((i + 1))
