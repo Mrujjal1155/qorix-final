@@ -49,6 +49,10 @@ export const Route = createFileRoute("/api/admin/image-upload")({
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const extension = file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
         const path = `${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.${extension}`;
+        const { publicImageUrl } = await import("@/lib/public-storage-url.server");
+        let publicUrl: string;
+        try { publicUrl = publicImageUrl(UPLOAD_BUCKET, path); }
+        catch { return Response.json({ error: "Public image storage is not configured" }, { status: 500 }); }
         const { error: uploadError } = await supabaseAdmin.storage
           .from(UPLOAD_BUCKET)
           .upload(path, await file.arrayBuffer(), { contentType: file.type, upsert: false });
@@ -57,8 +61,6 @@ export const Route = createFileRoute("/api/admin/image-upload")({
           return Response.json({ error: uploadError.message }, { status: 500 });
         }
 
-        const publicUrl = supabaseAdmin.storage.from(UPLOAD_BUCKET).getPublicUrl(path).data.publicUrl;
-        if (!publicUrl) return Response.json({ error: "Image URL could not be created" }, { status: 500 });
         return Response.json({ url: publicUrl });
       },
     },

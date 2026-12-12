@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CategoryPremiumMedia } from "@/lib/category-premium-media";
+import { trustedArtworkOrigin } from "@/lib/public-storage-url";
 
 export const WEBSITE_PREMIUM_ICONS = [
   { key: "site_web_icon_connect_heading", label: "Connect Telegram · Heading", area: "Connection, deposit and consent messages" },
@@ -27,7 +28,7 @@ export function websiteIconMedia(raw: string): WebsitePremiumIcon | undefined {
     if (!parsed.success) return;
     const media = parsed.data;
     const url = new URL(media.url);
-    if (url.protocol !== "https:" || !url.hostname.endsWith(".supabase.co") || url.username || url.password || url.search || url.hash || url.port) return;
+    if (!trustedArtworkOrigin(url, import.meta.env?.["VITE_SUPABASE_URL"])) return;
     const extension = media.kind === "lottie" ? "json" : media.kind === "video" ? "webm" : "webp";
     if (url.pathname !== `/storage/v1/object/public/public-images/website-premium/${media.emojiId}.${extension}`) return;
     return media;

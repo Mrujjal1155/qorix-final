@@ -1966,6 +1966,8 @@ export const uploadImage = createServerFn({ method: "POST" })
 
     const ext = (data.filename.split(".").pop() ?? "").toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
     const path = `${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.${ext}`;
+    const { publicImageUrl } = await import("@/lib/public-storage-url.server");
+    const url = publicImageUrl(UPLOAD_BUCKET, path);
     const binary = Uint8Array.from(atob(data.base64), (c) => c.charCodeAt(0));
 
     const { error } = await supabaseAdmin.storage
@@ -1973,8 +1975,7 @@ export const uploadImage = createServerFn({ method: "POST" })
       .upload(path, binary, { contentType: data.contentType, upsert: false });
     if (error) throw new Error(error.message);
 
-    const { data: pub } = supabaseAdmin.storage.from(UPLOAD_BUCKET).getPublicUrl(path);
-    return { url: pub.publicUrl };
+    return { url };
   });
 
 /* ------------------------------------------------- product icon utilities */

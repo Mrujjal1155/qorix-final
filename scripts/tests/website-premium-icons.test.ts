@@ -23,3 +23,12 @@ test("video and Lottie files keep matching format; unset or malformed media uses
   expect(websiteIconMedia("")).toBeUndefined();
   expect(websiteIconMedia(JSON.stringify({ emojiId: id, kind: "lottie", url: publicUrl }))).toBeUndefined();
 });
+test("self-hosted public API artwork is accepted for every format, internal Docker and lookalike hosts are rejected", () => {
+  for (const [kind, ext] of [["image", "webp"], ["video", "webm"], ["lottie", "json"]]) {
+    const url = `https://api.qorixlab.com/storage/v1/object/public/public-images/website-premium/${id}.${ext}`;
+    expect(websiteIconMedia(JSON.stringify({ emojiId: id, kind, url }))?.url).toBe(url);
+    for (const host of ["http://kong:8000", "https://api.qorixlab.com.evil.test"]) {
+      expect(websiteIconMedia(JSON.stringify({ emojiId: id, kind, url: url.replace("https://api.qorixlab.com", host) }))).toBeUndefined();
+    }
+  }
+});

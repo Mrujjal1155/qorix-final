@@ -1,6 +1,7 @@
 import { gunzipSync } from "node:zlib";
 import { tg } from "@/lib/telegram.server";
 import { websiteIconInput } from "@/lib/website-premium-icons";
+import { publicImageUrl } from "@/lib/public-storage-url.server";
 
 const MAX_BYTES = 3 * 1024 * 1024;
 type Sticker = { custom_emoji_id?: string; file_id?: string; is_animated?: boolean; is_video?: boolean; file_size?: number };
@@ -48,19 +49,20 @@ export async function downloadWebsiteEmoji(emojiId: string) {
 export async function prepareWebsiteIconRows(input: Record<string, string>) {
   const { values } = websiteIconInput.parse({ values: input });
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const publicOrigin = new URL(import.meta.env["VITE_SUPABASE_URL"]).origin;
-  if (!publicOrigin.endsWith(".supabase.co")) throw new Error("Public image storage is unavailable.");
   const resolved = new Map<string, string>();
   const rows: { key: string; value: string }[] = [];
   for (const [key, emojiId] of Object.entries(values)) {
     if (!emojiId) { rows.push({ key, value: "" }); continue; }
     let value = resolved.get(emojiId);
     if (!value) {
+      const prefix = `website-premium/${emojiId}`;
+      // Validate the public configuration before downloading or storing artwork.
+      publicImageUrl("public-images", `${prefix}.webp`);
       const artwork = await downloadWebsiteEmoji(emojiId);
-      const path = `website-premium/${emojiId}.${artwork.extension}`;
+      const path = `${prefix}.${artwork.extension}`;
       const { error } = await supabaseAdmin.storage.from("public-images").upload(path, artwork.bytes, { contentType: artwork.contentType, upsert: false, cacheControl: "31536000" });
       if (error && !/already exists|duplicate/i.test(error.message)) throw new Error("Could not store the Premium emoji artwork.");
-      value = JSON.stringify({ emojiId, kind: artwork.kind, url: `${publicOrigin}/storage/v1/object/public/public-images/${path}` });
+      value = JSON.stringify({ emojiId, kind: artwork.kind, url: publicImageUrl("public-images", path) });
       resolved.set(emojiId, value);
     }
     rows.push({ key, value });

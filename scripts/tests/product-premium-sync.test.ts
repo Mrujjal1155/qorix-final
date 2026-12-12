@@ -43,6 +43,7 @@ const { syncProductPremiumIcon, reconcileProductPremiumIcons } = await import(".
 beforeEach(() => {
   products.clear(); settings.clear(); files.clear(); downloads = 0; fail = false; changeDuringDownload = false;
   process.env["SB_URL"] = "https://example.supabase.co";
+  process.env["SUPABASE_PUBLIC_URL"] = "https://api.qorixlab.com";
   products.set("house", { id: "house", telegram_custom_emoji_id: emojiId, is_active: true, owner_reseller_id: null });
   products.set("supplier", { id: "supplier", telegram_custom_emoji_id: emojiId, is_active: true, owner_reseller_id: null, supplier_id: "private-provider" });
 });
@@ -52,6 +53,7 @@ test("new in-house and supplier products share safely stored emoji artwork", asy
   for (const id of ["house", "supplier"]) {
     const raw = settings.get(`site_product_icon_${id}`) ?? "";
     expect(JSON.parse(raw).emojiId).toBe(emojiId);
+    expect(JSON.parse(raw).url).toBe(`https://api.qorixlab.com/storage/v1/object/public/public-images/website-premium/${emojiId}.webp`);
     expect(raw).not.toContain("private-provider");
     expect(raw).not.toContain("api.telegram.org");
   }

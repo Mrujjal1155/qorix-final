@@ -53,3 +53,4 @@
 - Insight initial delivery permits one refund-verified replacement; admin Retry reuses a completed first purchase or buys with a fixed per-order idempotency key so repeats never double-charge.
 - Bot links use single-use private consent and bounded product/quantity/checkout/deposit paths; never trust usernames.
 - Balance mirror triggers guard with tx-local `app.unified_balance_sync`, not trigger depth, so nested changes still mirror.
+- Storage uses SUPABASE_PUBLIC_URL, never admin URLs, for public access.
