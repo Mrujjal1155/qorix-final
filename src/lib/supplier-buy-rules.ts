@@ -75,6 +75,7 @@ export function supportsBuyWatch(key: string, base: string) {
       vexorix: ['vexorixstore.shop'],
       techsellpro: ['bot.techsellpro.com'],
       dantehub: ['dantehub.shop'],
+      toolverio: ['api.toolverio.com'],
     };
     return hosts[key.toLowerCase()]?.includes(url.hostname) === true;
   } catch { return false; }
