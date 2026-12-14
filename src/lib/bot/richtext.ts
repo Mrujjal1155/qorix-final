@@ -1,3 +1,5 @@
+import { applyPremiumGlyphs, type PremiumGlyphs } from "@/lib/bot/premium-glyphs";
+
 /**
  * Supplier text → Telegram HTML.
  *
@@ -17,6 +19,9 @@
 const CE_TOKEN = /\{\s*ce\s*:\s*(\d{5,25})\s*(?::\s*([^}]*?))?\s*\}|\[\s*(\d{15,25})\s*\]/gi;
 const DEFAULT_GLYPH = "🔹";
 
+/** Optional shared Bot Admin emoji lookup; `budget` is shared across one message. */
+export type RichPremium = { map: PremiumGlyphs; budget?: { left: number } };
+
 export function escapeHtml(value: string) {
   return value
     .replace(/&/g, "&amp;")
@@ -25,16 +30,18 @@ export function escapeHtml(value: string) {
 }
 
 /** Escape supplier text and convert `{ce:id}` tokens into Telegram custom emoji. */
-export function renderRich(value: string | null | undefined): string {
+export function renderRich(value: string | null | undefined, premium?: RichPremium): string {
   const text = String(value ?? "");
   if (!text.trim()) return "";
-  return escapeHtml(text)
+  const html = escapeHtml(text)
     .replace(CE_TOKEN, (_m, id: string, glyph?: string) => {
       const fallback = (glyph ?? "").trim() || DEFAULT_GLYPH;
       return `<tg-emoji emoji-id="${id}">${fallback}</tg-emoji>`;
     })
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+  // Explicit tokens win; remaining plain emoji use the admin's saved Premium version.
+  return premium ? applyPremiumGlyphs(html, premium.map, premium.budget) : html;
 }
 
 /** Plain-text version (website, admin lists, exports): tokens become their glyph. */

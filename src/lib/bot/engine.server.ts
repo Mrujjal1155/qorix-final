@@ -51,6 +51,7 @@ import {
 import { API_ICONS, type ApiIconKey } from "@/lib/bot/api-icons";
 
 import { renderRich, plainRich, messageToRich } from "@/lib/bot/richtext";
+import { PREMIUM_TEXT_BUDGET, premiumGlyphMap, type PremiumGlyphs } from "@/lib/bot/premium-glyphs";
 import { telegramFavoritesPage, TELEGRAM_TOP_PRODUCTS_KEY, TELEGRAM_VAULT_PRODUCTS_KEY, parseTopProductIds, selectTopProducts } from "@/lib/telegram-top-products";
 import { TELEGRAM_TOP_CATEGORIES_KEY, chunk, paginateRows, pickTopCategories } from "@/lib/bot/shop-layout";
 import { availableCatalogue, availableFirst, categoryCatalogue, categoryHasStock, isOutOfStock, stockRowStyle, stockedCategoriesFirst, telegramCategories } from "@/lib/bot/catalogue";
@@ -373,6 +374,32 @@ function apiBtn(
 
 
 
+
+const glyphMaps = new WeakMap<Record<string, string>, PremiumGlyphs>();
+
+/**
+ * Shared plain-emoji → Premium lookup built from every icon saved in Bot Admin,
+ * so product texts follow the same source as the rest of the bot.
+ */
+function premiumTextGlyphs(settings: Record<string, string>) {
+  let map = glyphMaps.get(settings);
+  if (!map) {
+    const defaults: Record<string, string> = {};
+    const groups: Record<string, string> = {};
+    for (const [key, entry] of Object.entries(UI_ELEMENTS)) {
+      defaults[`ui_icon_${key}`] = entry.icon;
+      groups[`ui_icon_${key}`] = entry.group;
+    }
+    for (const [key, entry] of Object.entries(ALERT_ICONS)) defaults[`alert_icon_${key}`] = entry[0];
+    for (const [key, entry] of Object.entries(PAGE_ICONS)) defaults[`page_icon_${key}`] = entry[0];
+    for (const [key, entry] of Object.entries(MENU_ICONS)) defaults[`menu_icon_${key}`] = entry[0];
+    for (const [key, entry] of Object.entries(API_ICONS)) defaults[`api_icon_${key}`] = entry[0];
+    for (const slot of LIVE_EMOJI_SLOTS) defaults[`live_emoji_${slot.slot}`] = slot.glyph;
+    map = premiumGlyphMap(settings, defaults, groups);
+    glyphMaps.set(settings, map);
+  }
+  return { map, budget: { left: PREMIUM_TEXT_BUDGET } };
+}
 
 /**
  * Fallback icon for products that have no icon of their own (e.g. products
@@ -2252,14 +2279,18 @@ async function productView(productId: string, chatId?: number, websiteOwner: num
   rows.push([uiIconHtml(settings, p.delivery_type === "manual" ? "prod_manual_note" : "prod_auto_note") + " Delivery",
     p.delivery_type === "manual" ? "Manual" : "Automatic"]);
   if (sold > 0) rows.push([uiTag(settings, "prod_sold"), `<b>${sold}</b>`]);
-  const important = renderRich(p.important_note ?? p.manual_note ?? "");
+  // One budget for the whole message keeps it inside Telegram's entity limit.
+  const premium = premiumTextGlyphs(settings);
+  const descriptionHtml = renderRich(p.description, premium);
+  const guideHtml = renderRich(p.quick_guide ?? settings[`guide_${p.id}`] ?? settings["quick_guide_text"] ?? "", premium);
+  const important = renderRich(p.important_note ?? p.manual_note ?? "", premium);
   let text = productDetailsMessage({
     heading: `${productIconHtml(p)} <b>${escapeHtml(p.name)}</b>`,
     rows,
     bulk: productBulkTable(p, bulk[p.id] ?? [], alertIcon(settings, "bulk")),
     sections: [
-      { heading: uiTag(settings, "prod_desc"), body: renderRich(p.description) },
-      { heading: uiTag(settings, "prod_guide"), body: renderRich(p.quick_guide ?? settings[`guide_${p.id}`] ?? settings["quick_guide_text"] ?? "") },
+      { heading: uiTag(settings, "prod_desc"), body: descriptionHtml },
+      { heading: uiTag(settings, "prod_guide"), body: guideHtml },
       { heading: uiTag(settings, "prod_important"), body: important ? `${uiIconHtml(settings, "prod_important_line")} ${important}` : "" },
     ],
     deliveryNote: uiTag(settings, p.delivery_type === "manual" ? "prod_manual_note" : "prod_auto_note"),
