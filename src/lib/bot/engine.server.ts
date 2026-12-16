@@ -7,7 +7,7 @@ import { cardToTable, saleTable } from "@/lib/bot/alert-table";
 import { bulkDiscountCard } from "@/lib/bot/bulk-discount-card";
 import { productBulkTable } from "@/lib/bot/product-bulk-table";
 import { productDetailsMessage } from "@/lib/bot/product-details-message";
-import { productsBannerUrl, buildProductsBannerCard, buildCategoryPlansCard, flashBannerUrl, buildFlashDealsCard, categoriesBannerUrl, sectionBannerUrl, bannerImg } from "@/lib/bot/products-banner";
+import { productsBannerUrl, buildProductsBannerCard, buildCategoryPlansCard, flashBannerUrl, buildFlashDealsCard, categoriesBannerUrl, sectionBannerUrl, bannerImg, attachableProductImage } from "@/lib/bot/products-banner";
 // Server-only Telegram shop bot engine.
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { membershipContact } from "@/lib/bot/contact";
@@ -805,6 +805,13 @@ async function showView(
 ) {
   if (!view.photo) {
     await renderText(chatId, messageId, view.text, view.kb, fromMedia);
+    return;
+  }
+
+  // A still image rides on top of the details card as one message, like the category/profile/wallet banners.
+  const attached = /<table\b/i.test(view.text) ? attachableProductImage(view.photo) : null;
+  if (attached) {
+    await renderText(chatId, messageId, bannerImg(attached) + view.text, view.kb, fromMedia);
     return;
   }
 

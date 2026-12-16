@@ -69,3 +69,14 @@ export function buildCategoryPlansCard(opts: {
     `<table bordered compact><tr><th>Plan</th><th>Price</th><th>Stock</th></tr>` +
     (rows || `<tr><td colspan="3">No plans available</td></tr>`) + `</table>`;
 }
+
+/**
+ * A product's bot media joins its details card only when it is an https still image;
+ * GIF/video links and Telegram file ids cannot sit inside a rich message, so they stay a separate media message.
+ */
+export function attachableProductImage(media: string | null | undefined): string | null {
+  const v = (media ?? "").trim();
+  if (!/^https:\/\/\S+$/.test(v)) return null;
+  const path = (v.split(/[?#]/)[0] ?? "").toLowerCase();
+  return /\.(gif|mp4|webm|mov|m4v)$/.test(path) ? null : v;
+}
