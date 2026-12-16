@@ -54,7 +54,7 @@ import { renderRich, plainRich, messageToRich } from "@/lib/bot/richtext";
 import { PREMIUM_TEXT_BUDGET, premiumGlyphMap, type PremiumGlyphs } from "@/lib/bot/premium-glyphs";
 import { telegramFavoritesPage, TELEGRAM_TOP_PRODUCTS_KEY, TELEGRAM_VAULT_PRODUCTS_KEY, parseTopProductIds, selectTopProducts } from "@/lib/telegram-top-products";
 import { TELEGRAM_TOP_CATEGORIES_KEY, chunk, paginateRows, pickTopCategories } from "@/lib/bot/shop-layout";
-import { availableCatalogue, availableFirst, categoryCatalogue, categoryHasStock, isOutOfStock, stockRowStyle, stockedCategoriesFirst, telegramCategories } from "@/lib/bot/catalogue";
+import { availableCatalogue, availableFirst, browsableCatalogue, categoryCatalogue, categoryHasStock, isOutOfStock, stockRowStyle, stockedCategoriesFirst, telegramCategories } from "@/lib/bot/catalogue";
 import { isUnlimitedStock } from "@/lib/stock-status";
 import { SHOP_DESIGN_KEY, shopDesign, simpleShopEntries, simplePlanStock, categoryBannerKey, categoryDescriptionKey } from "@/lib/bot/simple-shop";
 import {
@@ -1846,10 +1846,10 @@ async function shopView(page: number, chatId?: number) {
     }
     // Admin-chosen top products below the categories, also partitioned by stock.
     const prodStyle = btnColor(settings, "product");
-    const topProducts = availableFirst(selectTopProducts(
+    const topProducts = availableFirst(browsableCatalogue(selectTopProducts(
       (await applyUserPrices(chatId, catalogue)) as any[],
       parseTopProductIds(settings[TELEGRAM_TOP_PRODUCTS_KEY]),
-    ));
+    )));
     for (const p of topProducts) {
       rows.push([styled(productIconButton(p,
         `${p.name} | ${money(p.price)} | ${(p.delivery_type === "manual" && !p.manual_stock_limited) ? "manual" : `📦 ${p.stock}`}`,
@@ -1927,7 +1927,7 @@ async function simpleShopView(page: number, chatId?: number) {
   });
   // Uncategorized products follow the same stock rule, without exposing hidden categories.
   const linked = new Set(Object.values(byCat).flatMap(ids => [...ids]));
-  for (const p of products.filter((p: any) => !p.category_id && !linked.has(p.id))) {
+  for (const p of browsableCatalogue(products).filter((p: any) => !p.category_id && !linked.has(p.id))) {
     rowEntries.push({ inStock: !isOutOfStock(p), row: [styled(productIconButton(p, `${String(p.name).slice(0, 72)} · ${money(p.price)} · ${simplePlanStock(p)}`, `p:${p.id}`), prodRowStyle(p, "success"))] });
   }
   const rows = [...rowEntries.filter(entry => entry.inStock), ...rowEntries.filter(entry => !entry.inStock)].map(entry => entry.row);

@@ -10,7 +10,7 @@ describe("Telegram category stock visibility", () => {
     { id: "unlimited", category_id: "canva", stock: 0, delivery_type: "manual" },
     { id: "limited", category_id: "canva", stock: 0, delivery_type: "manual", manual_stock_limited: true },
   ];
-  test("all 24 active categories remain visible without products, above 16", () => {
+  test("the channel filter never caps categories at 16", () => {
     const categories = Array.from({ length: 24 }, (_, i) => ({ id: String(i), is_active: true, channel: "both" }));
     expect(telegramCategories(categories).map((c) => c.id)).toEqual(categories.map((c) => c.id));
     expect(telegramCategories(categories)).toHaveLength(24);
@@ -22,11 +22,11 @@ describe("Telegram category stock visibility", () => {
       { id: "bot", is_active: true, channel: "telegram" },
     ]).map((c) => c.id)).toEqual(["bot"]);
   });
-  test("category click retains sold-out and linked products without duplicating rows", () => {
+  test("category click hides sold-out products, keeps pre-order rows, and never duplicates linked rows", () => {
     const list = categoryCatalogue(products, "canva", { canva: new Set(["linked", "ready"]) });
-    expect(list.map((p) => p.id)).toEqual(["ready", "sold-out", "preorder", "linked", "unlimited", "limited"]);
+    expect(list.map((p) => p.id)).toEqual(["ready", "preorder", "unlimited"]);
     expect(list[0]).toBe(products[0]);
-    expect(list[1]?.price).toBe(1);
+    expect(categoryCatalogue(products, "other", {})).toEqual([]);
     expect(categoryCatalogue(products, "empty", {})).toEqual([]);
   });
   test("favorites and All Products exclude sold-out rows including preorders", () => {
@@ -40,8 +40,14 @@ describe("Telegram category stock visibility", () => {
   test("products keep their original serial inside available and sold-out groups", () => {
     expect(availableFirst(products).map((p) => p.id)).toEqual(["ready", "unlimited", "sold-out", "preorder", "linked", "limited"]);
   });
-  test("stocked categories come first and empty categories stay last in saved order", () => {
+  test("categories with no in-stock product are hidden; they return as soon as stock does", () => {
     const categories = [{ id: "empty" }, { id: "other" }, { id: "canva" }];
-    expect(stockedCategoriesFirst(categories, products, { canva: new Set(["ready"]) }).map((c) => c.id)).toEqual(["canva", "empty", "other"]);
+    expect(stockedCategoriesFirst(categories, products, { canva: new Set(["ready"]) }).map((c) => c.id)).toEqual(["canva"]);
+    const restocked = products.map((p) => (p.id === "linked" ? { ...p, stock: 4 } : p));
+    expect(stockedCategoriesFirst(categories, restocked, {}).map((c) => c.id)).toEqual(["other", "canva"]);
+  });
+  test("a pre-order-only category stays, after the in-stock ones", () => {
+    const rows = [{ id: "a", category_id: "pre", stock: 0, preorder_enabled: true }, { id: "b", category_id: "in", stock: 1 }];
+    expect(stockedCategoriesFirst([{ id: "pre" }, { id: "in" }], rows, {}).map((c) => c.id)).toEqual(["in", "pre"]);
   });
 });

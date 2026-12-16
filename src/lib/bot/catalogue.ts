@@ -1,5 +1,5 @@
 /** Menu visibility only; purchase/pre-order validation remains in the engine. */
-type StockProduct = { stock?: number; delivery_type?: string; manual_stock_limited?: boolean };
+type StockProduct = { stock?: number; delivery_type?: string; manual_stock_limited?: boolean; preorder_enabled?: boolean };
 type Category = { is_active?: boolean; channel?: string | null };
 
 export function isOutOfStock(product: StockProduct): boolean {
@@ -15,16 +15,29 @@ export function availableFirst<T extends StockProduct>(products: T[]): T[] {
   return [...products.filter((product) => !isOutOfStock(product)), ...products.filter(isOutOfStock)];
 }
 
-/** Empty categories are still browseable; never cap the category count at 16. */
+/** Channel/active filter only (never capped at 16); stock-based hiding is `stockedCategoriesFirst`. */
 export function telegramCategories<T extends Category>(categories: T[]): T[] {
   return categories.filter((category) => category.is_active === true && (category.channel ?? "both") !== "website");
 }
 
-/** Inputs already passed active-product and ownership checks in the server reader. */
-export function categoryCatalogue<T extends { id: string; category_id?: string | null }>(
+/** Shown while browsing: in stock, or sold out but open for pre-order. */
+export function isBrowsable(product: StockProduct): boolean {
+  return !isOutOfStock(product) || product.preorder_enabled === true;
+}
+
+export function browsableCatalogue<T extends StockProduct>(products: T[]): T[] {
+  return products.filter(isBrowsable);
+}
+
+/**
+ * Products shown inside a category: sold-out rows are hidden (pre-order rows
+ * stay so buyers can queue). Inputs already passed active-product and
+ * ownership checks in the server reader.
+ */
+export function categoryCatalogue<T extends StockProduct & { id: string; category_id?: string | null }>(
   products: T[], categoryId: string, links: Record<string, Set<string>>,
 ): T[] {
-  return products.filter((product) => product.category_id === categoryId || links[categoryId]?.has(product.id));
+  return products.filter((product) => (product.category_id === categoryId || links[categoryId]?.has(product.id)) && isBrowsable(product));
 }
 
 export function categoryHasStock<T extends StockProduct & { id: string; category_id?: string | null }>(
@@ -33,14 +46,18 @@ export function categoryHasStock<T extends StockProduct & { id: string; category
   return categoryCatalogue(products, categoryId, links).some((product) => !isOutOfStock(product));
 }
 
-/** Empty and fully sold-out categories move last without changing their saved serial within each group. */
+/**
+ * Categories with nothing to show are hidden; in-stock categories come first
+ * and pre-order-only ones last, each group in its saved serial.
+ */
 export function stockedCategoriesFirst<
   C extends { id: string },
   P extends StockProduct & { id: string; category_id?: string | null },
 >(categories: C[], products: P[], links: Record<string, Set<string>>): C[] {
+  const shown = categories.filter((category) => categoryCatalogue(products, category.id, links).length > 0);
   return [
-    ...categories.filter((category) => categoryHasStock(products, category.id, links)),
-    ...categories.filter((category) => !categoryHasStock(products, category.id, links)),
+    ...shown.filter((category) => categoryHasStock(products, category.id, links)),
+    ...shown.filter((category) => !categoryHasStock(products, category.id, links)),
   ];
 }
 

@@ -7,10 +7,10 @@ export function shopDesign(value: unknown): "classic" | "simple" {
 }
 export const categoryBannerKey = (id: string) => `category_banner_${id}`;
 export const categoryDescriptionKey = (id: string) => `category_description_${id}`;
-export type SimpleProduct = { id: string; name: string; price: number; stock?: number; category_id?: string | null; delivery_type?: string; manual_stock_limited?: boolean };
+export type SimpleProduct = { id: string; name: string; price: number; stock?: number; preorder_enabled?: boolean; category_id?: string | null; delivery_type?: string; manual_stock_limited?: boolean };
 export type SimpleCategory = { id: string; name: string };
 
-/** Inputs are already server visibility-filtered; sold-out plans still count. */
+/** Inputs are already server visibility-filtered; sold-out plans and categories with nothing to show are hidden. */
 export function simpleShopEntries<C extends SimpleCategory, P extends SimpleProduct>(categories: C[], products: P[], links: Record<string, Set<string>>) {
   return stockedCategoriesFirst(categories, products, links).map(category => {
     const plans = availableFirst(categoryCatalogue(products, category.id, links));

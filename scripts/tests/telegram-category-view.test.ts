@@ -52,36 +52,37 @@ test("home → shop navigation keeps the real bot's existing quick actions", asy
   expect(home.kb.flat().some((button) => button.callback_data === "shop:0")).toBe(true);
   expect(home.kb.flat().some((button) => button.callback_data === "wallet")).toBe(true);
   const shop = await click("shop:0");
-  expect(shop.kb.flat().filter((button) => button.callback_data?.startsWith("cat:c"))).toHaveLength(24);
+  expect(shop.kb.flat().filter((button) => button.callback_data?.startsWith("cat:c")).map((button) => button.callback_data)).toEqual(["cat:c0:0"]);
 });
 test("shop → category → All Products respects stock visibility in actual bot callbacks", async () => {
   const shop = await click("shop:0");
-  expect(shop.kb.flat().filter((b) => b.callback_data?.startsWith("cat:c"))).toHaveLength(24);
+  // Only the category with an in-stock product is offered; the 23 empty ones are hidden.
+  expect(shop.kb.flat().filter((b) => b.callback_data?.startsWith("cat:c")).map((b) => b.callback_data)).toEqual(["cat:c0:0"]);
   expect(shop.kb.flat().filter((b) => b.callback_data?.startsWith("p:"))).toEqual([]);
   expect(shop.kb.flat().length).toBeLessThanOrEqual(100);
   const category = await click("cat:c0:0");
-  expect(category.kb.flat().filter((b) => b.callback_data?.startsWith("p:")).map((b) => [b.callback_data, b.style])).toEqual([["p:ready", "primary"], ["p:out", "danger"]]);
+  expect(category.kb.flat().filter((b) => b.callback_data?.startsWith("p:")).map((b) => [b.callback_data, b.style])).toEqual([["p:ready", "primary"]]);
   const all = await click("cat:all:0");
   expect(all.kb.flat().filter((b) => b.callback_data?.startsWith("p:")).map((b) => b.callback_data)).toEqual(["p:ready"]);
   const hidden = await click("cat:unavailable:0");
   expect(hidden.kb.flat().filter((b) => b.callback_data?.startsWith("p:"))).toEqual([]);
 });
-test("shop colors and ordering: stocked categories first, empty categories red and last", async () => {
+test("shop colors: the in-stock category keeps its colour and no sold-out or empty category is listed", async () => {
   const shop = await click("shop:0");
   expect(shop.kb.flat().find((b) => b.callback_data === "flash")?.style).toBe("danger");
   const categoryButtons = shop.kb.flat().filter((b) => b.callback_data?.startsWith("cat:c"));
   expect(categoryButtons[0]?.callback_data).toBe("cat:c0:0");
   expect(categoryButtons[0]?.style).toBe("primary");
-  expect(shop.kb.flat().find((b) => b.callback_data === "cat:c1:0")?.style).toBe("danger");
-  expect(categoryButtons.slice(1).every((b) => b.style === "danger")).toBe(true);
+  expect(categoryButtons).toHaveLength(1);
+  expect(shop.kb.flat().some((b) => b.style === "danger" && b.callback_data?.startsWith("cat:c"))).toBe(false);
 });
-test("empty shop still renders all 24 categories", async () => {
+test("a shop with no stock lists no categories and no products", async () => {
   noProducts = true;
   const originalNow = Date.now;
   Date.now = () => originalNow() + 20_000;
   try {
     const shop = await click("shop:0");
-    expect(shop.kb.flat().filter((b) => b.callback_data?.startsWith("cat:c"))).toHaveLength(24);
+    expect(shop.kb.flat().filter((b) => b.callback_data?.startsWith("cat:c"))).toEqual([]);
     expect(shop.kb.flat().filter((b) => b.callback_data?.startsWith("p:"))).toEqual([]);
   } finally { Date.now = originalNow; noProducts = false; }
 });
@@ -91,18 +92,17 @@ test("admin switch changes the real Shop callback and can return to Classic", as
   Date.now = () => originalNow() + 40_000;
   try {
   const simple = await click("shop:0");
-  const simpleCategories = simple.kb.flat().filter(b => b.callback_data?.startsWith("cat:c"));
-  expect(simpleCategories[0]?.callback_data).toBe("cat:c0:0");
-  expect(simpleCategories[0]?.style).toBe("primary");
-  expect(simpleCategories.slice(1).every(b => b.style === "danger")).toBe(true);
+  // The sold-out plan is hidden, so the category has one plan left and opens it directly.
+  expect(simple.kb.flat().filter(b => b.callback_data?.startsWith("cat:c"))).toEqual([]);
+  expect(simple.kb.flat().filter(b => b.callback_data?.startsWith("p:")).map(b => [b.callback_data, b.style])).toEqual([["p:ready", "success"]]);
   const plans = await click("cat:c0:0");
-  expect(plans.kb.flat().filter(b => b.callback_data?.startsWith("p:")).map(b => [b.callback_data, b.style])).toEqual([["p:ready", "success"], ["p:out", "danger"]]);
+  expect(plans.kb.flat().filter(b => b.callback_data?.startsWith("p:")).map(b => [b.callback_data, b.style])).toEqual([["p:ready", "success"]]);
   expect(plans.kb.flat().some(b => b.callback_data === "shop:0")).toBe(true);
   expect(plans.kb.flat().length).toBeLessThanOrEqual(100);
   expect(plans.kb.flat().every(b => !b.callback_data || new TextEncoder().encode(b.callback_data).length <= 64)).toBe(true);
   design = "classic";
   const classic = await click("shop:0");
-  expect(classic.kb.flat().filter(b => b.callback_data?.startsWith("cat:c"))).toHaveLength(24);
+  expect(classic.kb.flat().filter(b => b.callback_data?.startsWith("cat:c")).map(b => b.callback_data)).toEqual(["cat:c0:0"]);
   const oldPlans = await click("cat:c0:0");
   expect(oldPlans.kb.flat().find(b => b.callback_data === "p:ready")?.style).toBe("primary");
   } finally { design = "classic"; Date.now = originalNow; }

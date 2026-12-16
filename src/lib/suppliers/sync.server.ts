@@ -15,6 +15,7 @@ import {
   type SupplierRow,
 } from "./api.server";
 import { existingProductSyncPatch } from "./sync-patch";
+import { missingStockPlan, parseMissingLedger } from "./missing-grace";
 import { supplierInputFields } from "./customer-inputs";
 import type { ReviewInput } from "./review.server";
 
@@ -636,7 +637,8 @@ async function relinkRotatedIds(
   const takenIds = new Set(linkedProducts.map((p: any) => String(p.supplier_external_id ?? "")));
 
   let relinked = 0;
-  let retired = 0;
+  // Kept in the result shape; a sync no longer switches products off.
+  const retired = 0;
   const now = new Date().toISOString();
   // Supplier-side id rotations, surfaced to the admin dashboard + Telegram.
   const idAlerts: Array<{ product_id: string | null; product_name: string; surface: string; detail: string }> = [];
@@ -745,15 +747,8 @@ async function relinkRotatedIds(
           idLines.push(`${prod.name} · ${oldId} → ${match.external_id} (needs approval)`);
         }
       }
-      if (prod.is_active) {
-        // Gone from the supplier catalogue → take it off sale instead of letting
-        // a customer pay for something that can never be delivered.
-        await sb.from("products").update({ is_active: false, supplier_stock: 0 }).eq("id", prod.id);
-        prod.is_active = false;
-        prod.supplier_stock = 0;
-        productsById.set(String(prod.id), prod);
-        retired++;
-      }
+      // Absent from the supplier reply: the product stays active and linked.
+      // `markMissingSupplierItems` sets its stock to 0 after the grace wait.
     }
   }
 
@@ -781,69 +776,79 @@ async function relinkRotatedIds(
 
 
 /**
- * Items the supplier no longer returns at all. Their catalogue rows are zeroed
- * and unlisted, any store product still on sale is switched off (a customer
- * could never be delivered), and the admin gets one Telegram notice per sync.
+ * Items absent from the supplier reply. After the grace wait their stock is
+ * set to 0 — nothing else. The product stays active and listed, so it is shown
+ * as sold out, gets the normal sold-out alert, and the next sync that carries
+ * it again restocks it automatically. "Product removed" is reserved for the
+ * owner switching a product or a whole supplier off.
  */
-async function retireMissingSupplierItems(
+export async function markMissingSupplierItems(
   sb: any,
   s: SupplierRow & Record<string, any>,
   liveIds: Set<string>,
   existingRows: any[],
   productsById: Map<string, any>,
+  nowMs: number,
 ) {
-  const gone = (existingRows ?? []).filter((r: any) => !liveIds.has(String(r.external_id)));
-  if (!gone.length) return { retired: 0, names: [] as string[] };
+  // A completely empty reply is a failed read, not "everything sold out".
+  if (!liveIds.size) return { zeroed: 0, names: [] as string[] };
+  const key = `supplier_missing_since:${s.id}`;
+  const stored = parseMissingLedger(await readJsonSetting(sb, key));
+  const rowProduct = (r: any) => (r.product_id ? productsById.get(String(r.product_id)) : null);
+  const liveProduct = (r: any) => {
+    const prod = rowProduct(r);
+    return prod && prod.is_active === true ? prod : null;
+  };
+  const stocked = (existingRows ?? []).filter(
+    (r: any) =>
+      !liveIds.has(String(r.external_id)) &&
+      (Number(r.stock ?? 0) > 0 || Number(liveProduct(r)?.supplier_stock ?? 0) > 0),
+  );
+  const byId = new Map<string, any>(stocked.map((r: any) => [String(r.external_id), r]));
+  const plan = missingStockPlan({ ledger: stored, stockedMissingIds: Array.from(byId.keys()), nowMs });
+  if (JSON.stringify(plan.ledger) !== JSON.stringify(stored)) await writeJsonSetting(sb, key, plan.ledger);
+  if (!plan.zero.length) return { zeroed: 0, names: [] as string[] };
 
-  const toClear = gone.filter((r: any) => Number(r.stock ?? 0) !== 0 || r.is_listed === true).map((r: any) => r.id);
-  for (let i = 0; i < toClear.length; i += 200) {
-    await sb
-      .from("supplier_products")
-      .update({ stock: 0, is_listed: false })
-      .in("id", toClear.slice(i, i + 200));
-  }
-
+  const rowIds: string[] = [];
+  const productIds: string[] = [];
   const names: string[] = [];
-  const offIds: string[] = [];
-  for (const r of gone) {
-    const prod = r.product_id ? productsById.get(String(r.product_id)) : null;
-    if (prod && prod.is_active) {
-      offIds.push(String(prod.id));
-      names.push(String(prod.name ?? r.name ?? ""));
-      prod.is_active = false;
-      prod.supplier_stock = 0;
-      productsById.set(String(prod.id), prod);
+  const outPosts: NotifyItem[] = [];
+  for (const [externalId, since] of plan.zero) {
+    const row = byId.get(externalId);
+    if (!row) continue;
+    rowIds.push(row.id);
+    // Only products on sale follow the feed; a product the owner switched off
+    // keeps its numbers, exactly like the normal sync scope.
+    const prod = liveProduct(row);
+    if (!prod) continue;
+    productIds.push(String(prod.id));
+    if (row.is_listed === true) {
+      names.push(String(prod.name ?? row.name ?? ""));
+      outPosts.push({
+        t: "low",
+        stock: 0,
+        product_id: String(prod.id),
+        event_id: `low:${s.id}:${externalId}:missing:${since}`,
+        at: nowMs,
+      } as NotifyItem);
     }
+    productsById.set(String(prod.id), { ...prod, supplier_stock: 0 });
   }
-  for (let i = 0; i < offIds.length; i += 200) {
-    await sb
-      .from("products")
-      .update({ is_active: false, supplier_stock: 0 })
-      .in("id", offIds.slice(i, i + 200));
+  const stamp = new Date(nowMs).toISOString();
+  for (let i = 0; i < rowIds.length; i += 200) {
+    const { error } = await sb
+      .from("supplier_products")
+      .update({ stock: 0, last_synced_at: stamp })
+      .in("id", rowIds.slice(i, i + 200));
+    if (error) throw new Error(error.message);
   }
-
-  if (names.length) {
-    await recordSupplierAlerts(
-      sb,
-      offIds.map((id, i) => ({
-        product_id: id,
-        product_name: names[i] ?? "",
-        surface: "supplier_removed",
-        detail: `${s.name} removed this product from their API — it was switched off automatically.`,
-      })),
-    );
-    try {
-      const { notifyAdminNotice } = await import("@/lib/bot/engine.server");
-      await notifyAdminNotice(
-        s.name,
-        `${names.length} product${names.length > 1 ? "s" : ""} removed by supplier — switched off`,
-        names.slice(0, 20).join("\n") + (names.length > 20 ? `\n… +${names.length - 20} more` : ""),
-      );
-    } catch (error) {
-      console.error("Removed-product notice failed:", error);
-    }
+  for (let i = 0; i < productIds.length; i += 200) {
+    const { error } = await sb.from("products").update({ supplier_stock: 0 }).in("id", productIds.slice(i, i + 200));
+    if (error) throw new Error(error.message);
   }
-  return { retired: offIds.length, names };
+  await enqueueNotifications(sb, s.id, outPosts);
+  if (names.length) console.log(`Supplier ${s.name}: ${names.length} missing product(s) marked sold out`);
+  return { zeroed: productIds.length, names };
 }
 
 
@@ -1197,10 +1202,9 @@ async function syncSupplierCoreUnlocked(sb: any, s: SupplierRow & Record<string,
     }
   }
 
-  // Never infer stock=0 from an omitted catalogue row. Supplier APIs can return
-  // partial pages or temporarily omit products; treating that as sold out made
-  // the next healthy response look like a fresh restock and caused the same old
-  // cards to repeat. Explicit stock=0 values are still handled above.
+  // An omitted catalogue row is not sold out straight away: supplier APIs can
+  // return partial pages. `markMissingSupplierItems` below waits out the grace
+  // window first, so one bad reply cannot fake a sold-out / restock pair.
 
   // ONE ATOMIC WRITE. Catalogue rows, the customer-visible product stock/price
   // and the supplier's sync stamp all land in a single transaction, so a run
@@ -1319,16 +1323,17 @@ async function syncSupplierCoreUnlocked(sb: any, s: SupplierRow & Record<string,
   // instead of requiring the separately configured service-role secret.
   await pushAlerts(alerts, sb);
 
-  // Products the supplier no longer offers → off sale + admin notice.
-  await retireMissingSupplierItems(
+  // Items absent from this reply → sold out after the grace wait, never off.
+  await markMissingSupplierItems(
     sb,
     s,
     new Set(uniqueRemote.map((p) => String(p.external_id))),
     existing ?? [],
     productsById,
+    Date.parse(fetchedAt),
   ).catch((error) => {
-    console.error("Retire missing supplier items failed:", error);
-    return { retired: 0, names: [] as string[] };
+    console.error("Mark missing supplier items failed:", error);
+    return { zeroed: 0, names: [] as string[] };
   });
 
 
