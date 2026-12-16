@@ -89,7 +89,7 @@ export function buildHomeMessage(content: HomeMessageContent): string {
 
 /** Older Bot API servers get readable sections, never unsupported table tags. */
 export function homeMessageFallback(html: string): string {
-  return html.replace(/<img\b[^>]*\/?>/gi, "").replace(/<tg-button-row\b[^>]*>[\s\S]*?<\/tg-button-row>/gi, "")
+  return html.replace(/<(img|video)\b[^>]*\/?>/gi, "").replace(/<tg-button-row\b[^>]*>[\s\S]*?<\/tg-button-row>/gi, "")
     .replace(/<summary>([\s\S]*?)<\/summary>/gi, "\n<b>$1</b>\n")
     .replace(/<\/?details\b[^>]*>/gi, "\n")
     .replace(/<h[1-6]>([\s\S]*?)<\/h[1-6]>/gi, "\n<b>$1</b>\n")
