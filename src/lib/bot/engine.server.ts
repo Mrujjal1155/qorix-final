@@ -2343,7 +2343,7 @@ async function productView(productId: string, chatId?: number, websiteOwner: num
       text +=
         `<p>🕒 <b>Pre-order available</b> (+${pct}%)<br/>` +
         `<i>Pay now and get it automatically when stock arrives. Earlier pre-orders are delivered first. You can cancel any time for a full wallet refund.</i></p>`;
-      kb.push([{ text: `🕒 Pre-order (+${pct}%)`, callback_data: `po:${p.id}`, style: "success" }]);
+      kb.push([{ text: `🕒 Pre-order (+${pct}%)`, callback_data: `po:${p.id}`, style: "default" }]);
     }
     kb.push([uiBtn(settings, "prod_notify", `notify:${p.id}`)]);
   }
@@ -2351,7 +2351,7 @@ async function productView(productId: string, chatId?: number, websiteOwner: num
     uiBtn(settings, "prod_refresh", `p:${p.id}`),
     uiBtn(settings, "prod_back", "shop:0"),
   ]);
-  kb.push([uiBtn(settings, "prod_cart", "cart"), uiBtn(settings, "prod_home", "home")]);
+  kb.push([styled(uiBtn(settings, "prod_cart", "cart"), "primary"), styled(uiBtn(settings, "prod_home", "home"), "primary")]);
   return { text, kb, photo: bannerFor(p, settings), product: p };
 }
 
