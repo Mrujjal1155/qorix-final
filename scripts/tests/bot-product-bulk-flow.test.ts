@@ -69,3 +69,13 @@ test("product banner keeps discount details in the rich message rather than an u
   const banner = calls.find(call => call.method === "sendAnimation");
   expect(banner?.body["caption"]).toBeUndefined();
 });
+
+test("product GIF and table are delivered in one rich card, not separate messages", async () => {
+  product.bot_media_url = "https://example.com/product.gif";
+  const { rendered } = await openProduct();
+  expect(["sendRichMessage", "editMessageText"]).toContain(rendered.method);
+  expect(rendered.body["rich_message"].html.startsWith('<img src="https://example.com/product.gif"/>')).toBe(true);
+  expect(rendered.body["rich_message"].html).toContain("<table");
+  expect(rendered.body["reply_markup"].inline_keyboard.length).toBeGreaterThan(0);
+  expect(calls.some(call => call.method === "sendAnimation")).toBe(false);
+});

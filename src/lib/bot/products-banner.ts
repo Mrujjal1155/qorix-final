@@ -71,12 +71,12 @@ export function buildCategoryPlansCard(opts: {
 }
 
 /**
- * A product's bot media joins its details card only when it is an https still image;
- * GIF/video links and Telegram file ids cannot sit inside a rich message, so they stay a separate media message.
+ * A product's https image or GIF rides on top of its details card in the same rich message.
+ * Video links and Telegram file ids still use Telegram's separate native media message.
  */
 export function attachableProductImage(media: string | null | undefined): string | null {
   const v = (media ?? "").trim();
   if (!/^https:\/\/\S+$/.test(v)) return null;
   const path = (v.split(/[?#]/)[0] ?? "").toLowerCase();
-  return /\.(gif|mp4|webm|mov|m4v)$/.test(path) ? null : v;
+  return /\.(mp4|webm|mov|m4v)$/.test(path) ? null : v;
 }

@@ -808,7 +808,7 @@ async function showView(
     return;
   }
 
-  // A still image rides on top of the details card as one message, like the category/profile/wallet banners.
+  // Images and GIFs ride on top of the details card as one message, like the category/profile/wallet banners.
   const attached = /<table\b/i.test(view.text) ? attachableProductImage(view.photo) : null;
   if (attached) {
     await renderText(chatId, messageId, bannerImg(attached) + view.text, view.kb, fromMedia);
