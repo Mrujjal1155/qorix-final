@@ -3,6 +3,7 @@
 import { isInsightStore, insightBalance, insightProducts, insightOrder } from "./insight.server";
 import { isDanteHub, danteBalance, danteProducts, danteOrder, danteOrderStatus } from "./dantehub.server";
 import { isToolverio, toolverioBalance, toolverioProducts, toolverioOrder, toolverioOrderStatus } from "./toolverio.server";
+import { isPremiumBhai, premiumBhaiBalance, premiumBhaiProducts, premiumBhaiOrder } from "./premiumbhai.server";
 import { supplierOrderState, supplierOrderWaiting } from "./customer-inputs";
 
 export type SupplierRow = {
@@ -621,7 +622,8 @@ function isTechSellPro(s: SupplierRow) {
 export function supplierReplaysRequestId(s: SupplierRow): boolean {
   // Dantehub returns the original order for a repeated `ref` (duplicate: true).
   // Toolverio returns the same order for a repeated Idempotency-Key with the same body.
-  return isTechSellPro(s) || isDanteHub(s) || isToolverio(s);
+  // PremiumBhai documents its idempotency key as preventing duplicate charges on retry.
+  return isTechSellPro(s) || isDanteHub(s) || isToolverio(s) || isPremiumBhai(s);
 }
 
 /** Routeis documents GET /orders?externalOrderId=... for lost responses. */
@@ -794,6 +796,10 @@ async function callAny(
 }
 
 export async function supplierPing(s: SupplierRow) {
+  if (isPremiumBhai(s)) {
+    await premiumBhaiBalance(s);
+    return { ok: true as const, status: "active" };
+  }
   if (isToolverio(s)) {
     await toolverioBalance(s);
     return { ok: true as const, status: "active" };
@@ -878,6 +884,7 @@ export async function supplierBalance(s: SupplierRow) {
   if (isInsightStore(s)) return insightBalance(s);
   if (isDanteHub(s)) return danteBalance(s);
   if (isToolverio(s)) return toolverioBalance(s);
+  if (isPremiumBhai(s)) return premiumBhaiBalance(s);
   if (isTechSellPro(s)) {
     const j = await call(s, actionPath("balance"));
     return { balance: Number(j?.balance ?? 0) || 0, currency: String(j?.currency ?? "INR") };
@@ -915,6 +922,7 @@ export async function supplierProducts(s: SupplierRow): Promise<SupplierProduct[
   if (isInsightStore(s)) return insightProducts(s);
   if (isDanteHub(s)) return danteProducts(s);
   if (isToolverio(s)) return toolverioProducts(s);
+  if (isPremiumBhai(s)) return premiumBhaiProducts(s);
   if (isTechSellPro(s)) {
     const inrPerUsd = Number(s.cost_conversion_rate);
     if (!Number.isFinite(inrPerUsd) || inrPerUsd <= 0) {
@@ -1214,6 +1222,10 @@ export async function supplierOrder(
   if (isInsightStore(s)) return insightOrder(s, externalId, qty, idempotencyKey, opts.oneShot === true);
   if (isToolverio(s))
     return toolverioOrder(s, externalId, qty, idempotencyKey, { customerInputs: opts.customerInputs ?? null, oneShot: opts.oneShot === true });
+  if (isPremiumBhai(s)) {
+    const placed = await premiumBhaiOrder(s, externalId, qty, idempotencyKey);
+    return { code: placed.code, items: splitBulkDelivery(placed.items.map(formatDeliveryItem).filter(Boolean), qty) };
+  }
   if (isDanteHub(s)) {
     const placed = await danteOrder(s, externalId, qty, idempotencyKey, opts.oneShot === true);
     return { ...placed, items: splitBulkDelivery(placed.items, qty) };
@@ -1465,7 +1477,7 @@ export async function supplierOrderStatus(s: SupplierRow, code: string) {
     const { qty, ...read } = await danteOrderStatus(s, code);
     return { ...read, items: qty > 0 ? splitBulkDelivery(read.items, qty) : read.items, instructions: null };
   }
-  if (isActionDialect(s) || isCanboso(s) || isTechSellPro(s) || isInsightStore(s)) throw new Error("Order status lookup is unavailable for this supplier");
+  if (isActionDialect(s) || isCanboso(s) || isTechSellPro(s) || isInsightStore(s) || isPremiumBhai(s)) throw new Error("Order status lookup is unavailable for this supplier");
   const detail = await call(s, `/v1/orders/${encodeURIComponent(code)}`, { oneShot: true });
   const order = (detail?.order ?? detail?.data?.order ?? detail?.data ?? detail) as any;
   if (String(order?.code ?? "") !== code) throw new Error("Supplier order reference mismatch");
@@ -1667,7 +1679,7 @@ export type SupplierAnnouncement = {
 /** Candidate announcement endpoints per API dialect. */
 function announcementPaths(s: SupplierRow): string[] {
   if (isCanboso(s)) return ["/api/v2/telegram-buyer/announcements"];
-  if (isRouteis(s) || isTechSellPro(s) || isDanteHub(s) || isToolverio(s)) return [];
+  if (isRouteis(s) || isTechSellPro(s) || isDanteHub(s) || isToolverio(s) || isPremiumBhai(s)) return [];
   if (isPrimeLabs(s)) return [];
   if (isActionDialect(s)) return [actionPath("announcements"), actionPath("notices")];
   return ["/v1/announcements", "/api/announcements"];
