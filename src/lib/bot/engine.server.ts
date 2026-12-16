@@ -780,8 +780,10 @@ export async function renderText(
 ) {
   if (messageId && !fromMedia) {
     const res = await editMessage(chatId, messageId, text, kb);
-    if (res?.ok !== false) return;
-    if (/not modified/i.test(res.description ?? "")) return;
+    if (res?.ok !== false || /not modified/i.test(res.description ?? "")) {
+      await dropCardMedia(chatId, messageId);
+      return;
+    }
   }
   // Send first, delete after: if the new message fails the user keeps the old
   // view instead of an empty chat.
@@ -791,6 +793,26 @@ export async function renderText(
     return;
   }
   if (messageId) await deleteMessage(chatId, messageId).catch(() => undefined);
+  await dropCardMedia(chatId, messageId);
+}
+
+/**
+ * A product video / Telegram file cannot ride inside the details card, so it is
+ * a separate message above it. Remember which card it belongs to and remove it
+ * the moment that card is replaced, so an old product's media never sits above
+ * the next view.
+ */
+const cardMedia = new Map<number, { card: number; media: number }>();
+async function dropCardMedia(chatId: number, cardId: number | undefined) {
+  const held = cardMedia.get(chatId);
+  if (!held || !cardId || held.card !== cardId) return;
+  cardMedia.delete(chatId);
+  await deleteMessage(chatId, held.media).catch(() => undefined);
+}
+function rememberCardMedia(chatId: number, card: unknown, media: unknown) {
+  if (typeof card !== "number" || typeof media !== "number") return;
+  if (cardMedia.size >= 5000) cardMedia.delete(cardMedia.keys().next().value as number);
+  cardMedia.set(chatId, { card, media });
 }
 
 /**
@@ -829,12 +851,17 @@ async function showView(
     const sent = await say(chatId, view.text, view.kb);
     if (sent?.ok !== false && messageId) {
       await deleteMessage(chatId, messageId).catch(() => undefined);
+      await dropCardMedia(chatId, messageId);
     }
     return;
   }
   if (messageId) await deleteMessage(chatId, messageId).catch(() => undefined);
+  await dropCardMedia(chatId, messageId);
   defer(() => trackMessage(chatId, res?.result?.message_id));
-  if (!short) await say(chatId, view.text, view.kb);
+  if (!short) {
+    const card = await say(chatId, view.text, view.kb);
+    rememberCardMedia(chatId, card?.result?.message_id, res?.result?.message_id);
+  }
 }
 
 

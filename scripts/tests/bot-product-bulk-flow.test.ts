@@ -32,9 +32,10 @@ const originalFetch = globalThis.fetch;
 const originalToken = process.env["TELEGRAM_BOT_TOKEN"];
 process.env["TELEGRAM_BOT_TOKEN"] = "mock-token-no-real-network";
 let calls: Array<{ method: string; body: Record<string, any> }> = [];
+let nextId = 7;
 globalThis.fetch = mock(async (url: unknown, init?: RequestInit) => {
   calls.push({ method: String(url).split("/").pop() ?? "", body: JSON.parse(String(init?.body)) });
-  return Response.json({ ok: true, result: { message_id: 7 } });
+  return Response.json({ ok: true, result: { message_id: nextId++ } });
 }) as unknown as typeof fetch;
 afterAll(() => {
   globalThis.fetch = originalFetch;
@@ -42,9 +43,9 @@ afterAll(() => {
   else process.env["TELEGRAM_BOT_TOKEN"] = originalToken;
 });
 const { handleUpdate } = await import("../../src/lib/bot/engine.server");
-async function openProduct() {
+async function openProduct(fromMessage = 1) {
   calls = [];
-  await handleUpdate({ callback_query: { id: "test", data: `p:${product.id}`, from: { id: 123, first_name: "Test" }, message: { message_id: 1, chat: { id: 123, type: "private" } } } });
+  await handleUpdate({ callback_query: { id: "test", data: `p:${product.id}`, from: { id: 123, first_name: "Test" }, message: { message_id: fromMessage, chat: { id: 123, type: "private" } } } });
   const rendered = calls.find(call => call.body["rich_message"]);
   if (!rendered) throw new Error("Product callback did not produce rich content");
   const html: string = rendered.body["rich_message"].html;
@@ -77,5 +78,23 @@ test("product GIF and table are delivered in one rich card, not separate message
   expect(rendered.body["rich_message"].html.startsWith('<img src="https://example.com/product.gif"/>')).toBe(true);
   expect(rendered.body["rich_message"].html).toContain("<table");
   expect(rendered.body["reply_markup"].inline_keyboard.length).toBeGreaterThan(0);
+  expect(calls.some(call => call.method === "sendAnimation")).toBe(false);
+});
+test("opening another product removes the previous product's separate video", async () => {
+  product.bot_media_url = "https://example.com/first.mp4";
+  await openProduct();
+  const video = calls.find(call => call.method === "sendAnimation");
+  if (!video) throw new Error("Video product did not send its media");
+  const sent = calls.filter(call => call.method === "sendAnimation" || call.body["rich_message"]);
+  expect(sent.length).toBe(2);
+  // message ids are handed out in call order by the mock
+  const first = nextId - calls.length;
+  const mediaId = first + calls.indexOf(video);
+  const cardId = first + calls.findIndex(call => call.body["rich_message"]);
+
+  product.bot_media_url = "https://example.com/second.gif";
+  await openProduct(cardId);
+  const deleted = calls.filter(call => call.method === "deleteMessage").map(call => call.body["message_id"]);
+  expect(deleted).toContain(mediaId);
   expect(calls.some(call => call.method === "sendAnimation")).toBe(false);
 });
