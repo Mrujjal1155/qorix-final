@@ -7,8 +7,27 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { resolveSiteOrigin } from "@/lib/site-url";
 import { paymentAttemptOpen } from "@/lib/payment-deadline";
+import { withEpsLastCheck } from "@/lib/eps-check";
 
 const db = supabaseAdmin as any;
+
+async function noteEpsOrderCheck(order: any, reason: unknown) {
+  try {
+    const { data: current, error: readError } = await db.from("orders").select("id,meta")
+      .eq("id", order.id).eq("status", "pending").maybeSingle();
+    if (readError) {
+      console.error("EPS website verification note could not be read", readError);
+      return;
+    }
+    if (!current) return;
+    const { error } = await db.from("orders")
+      .update({ meta: withEpsLastCheck(current.meta, reason) })
+      .eq("id", order.id).eq("status", "pending");
+    if (error) console.error("EPS website verification note could not be saved", error);
+  } catch (error) {
+    console.error("EPS website verification note could not be saved", error);
+  }
+}
 
 export async function epsSettings(): Promise<Record<string, string>> {
   const map: Record<string, string> = {};
@@ -57,9 +76,13 @@ export async function settleEpsPayment(
   const cfg = epsConfig(settings);
 
   const v = await verifyTransaction(cfg, { merchantTransactionId: mtid, epsTransactionId: epsTransactionId ?? null });
-  if (!v.ok) return { ok: false, orderNo: order.order_no, email: order.customer_email, reason: v.error };
+  if (!v.ok) {
+    await noteEpsOrderCheck(order, `Could not verify yet: ${v.error}`);
+    return { ok: false, orderNo: order.order_no, email: order.customer_email, reason: v.error };
+  }
   const info = v.info;
   if (!isPaid(info.status)) {
+    await noteEpsOrderCheck(order, `Payment is not confirmed yet (EPS status: ${info.status || "pending"}).`);
     return {
       ok: false,
       orderNo: order.order_no,
@@ -71,6 +94,7 @@ export async function settleEpsPayment(
   const expectedBdt = Number((order.meta as any)?.bdt ?? usdToBdt(Number(order.total ?? 0), cfg.rate));
   if (expectedBdt > 0 && info.amount + 1 < expectedBdt) {
     console.error(`[eps] underpayment on order #${order.order_no}: paid ${info.amount} of ${expectedBdt}`);
+    await noteEpsOrderCheck(order, `Received ৳${info.amount}, but this order needs ৳${expectedBdt.toFixed(2)}.`);
     return {
       ok: false,
       orderNo: order.order_no,
@@ -85,8 +109,12 @@ export async function settleEpsPayment(
     _secondary: info.epsTransactionId ?? null, _details: { entity: info.financialEntity },
   });
 
-  if (paidError) return { ok: false, reason: "Payment could not be settled. Contact support." };
+  if (paidError) {
+    await noteEpsOrderCheck(order, "EPS confirmed the payment, but the existing settlement step could not finish. It will retry.");
+    return { ok: false, reason: "Payment could not be settled. Contact support." };
+  }
 
+  await noteEpsOrderCheck(order, "EPS confirmed the payment; the existing settlement path accepted it.");
   await autoDeliver(order);
   await sendPaidEmails(order, settings, info.financialEntity);
 

@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { listGatewayPayments } from "@/lib/admin.functions";
+import { recheckEpsPayment } from "@/lib/eps-recheck.functions";
+import { DEFAULT_ORDER_TIMEZONE } from "@/lib/order-time";
 import { AdminShell } from "@/components/AdminShell";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -28,6 +30,20 @@ const DAYS = [1, 7, 30, 90];
 const OK = new Set(["credited", "completed", "paid"]);
 const BAD = new Set(["failed", "cancelled", "expired", "refunded"]);
 
+function formatCheckTime(value: string) {
+  return new Date(value).toLocaleString("en-GB", {
+    timeZone: DEFAULT_ORDER_TIMEZONE,
+    timeZoneName: "short",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  });
+}
+
 function GatewayPaymentsPage() {
   const [gateway, setGateway] = useState<"binance" | "bybit" | "eps" | "oxapay" | "chain_trc20" | "chain_bep20">("binance");
   const standardGateway = gateway === "eps" || gateway === "oxapay" ? gateway : "bybit";
@@ -35,6 +51,19 @@ function GatewayPaymentsPage() {
   const [status, setStatus] = useState<"all" | "ok" | "pending" | "bad">("all");
   const [q, setQ] = useState("");
   const fetchRows = useServerFn(listGatewayPayments);
+  const recheck = useServerFn(recheckEpsPayment);
+  const queryClient = useQueryClient();
+  const [feedback, setFeedback] = useState<{ key: string; ok: boolean; text: string } | null>(null);
+  const recheckMutation = useMutation({
+    mutationFn: (key: string) => recheck({ data: { key } }),
+    onSuccess: async (result, key) => {
+      setFeedback({ key, ok: result.ok, text: result.reason });
+      await queryClient.invalidateQueries({ queryKey: ["gateway-payments", "eps"] });
+    },
+    onError: (error, key) => {
+      setFeedback({ key, ok: false, text: error instanceof Error ? error.message : "Could not recheck this EPS payment." });
+    },
+  });
   const { data, error, isFetching, refetch, dataUpdatedAt } = useQuery({
     queryKey: ["gateway-payments", gateway, days],
     queryFn: () => fetchRows({ data: { gateway: standardGateway, days } }),
@@ -94,16 +123,29 @@ function GatewayPaymentsPage() {
           <div className="divide-y divide-border">
             {shown.map((r) => {
               const k = kindOf(r.status);
+              const rowFeedback = feedback && feedback.key === r.key ? feedback : null;
               return (
-                <div key={r.key} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
-                  <div className="min-w-0">
+                <div key={r.key} className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm">
+                  <div className="min-w-0 flex-1 basis-64">
                     <div className="font-medium">{r.what} <span className="text-xs text-muted-foreground">· {r.source}{r.method ? ` · ${r.method}` : ""}</span></div>
                     <div className="text-xs text-muted-foreground">{new Date(r.time).toLocaleString()} · {r.who}</div>
                     <div className="break-all text-[11px] text-muted-foreground">ID: {r.ref}{r.tx ? ` · Tx: ${r.tx}` : ""}</div>
+                    {gateway === "eps" && k === "pending" && <div className="mt-2 space-y-0.5 rounded-md bg-muted/50 p-2 text-xs">
+                      <div className="font-medium">Last EPS check: {r.lastCheck ? formatCheckTime(r.lastCheck.checkedAt) : "Not checked yet"}</div>
+                      <div className="break-words text-muted-foreground">{r.lastCheck?.reason ?? "No verification reason has been saved yet."}</div>
+                    </div>}
+                    {rowFeedback && <div role="status" className={`mt-2 break-words text-xs ${rowFeedback.ok ? "text-success" : "text-warning"}`}>{rowFeedback.text}</div>}
                   </div>
-                  <div className="text-right">
+                  <div className="shrink-0 space-y-2 text-right">
                     <div className={`font-semibold ${k === "ok" ? "text-success" : k === "bad" ? "text-destructive" : "text-warning"}`}>${r.amount.toFixed(2)}</div>
                     <div className="text-xs capitalize text-muted-foreground">{r.status}</div>
+                    {gateway === "eps" && r.canRecheck && <Button
+                      size="sm"
+                      variant="outline"
+                      aria-label={`Recheck EPS payment ${r.ref}`}
+                      disabled={recheckMutation.isPending}
+                      onClick={() => { setFeedback(null); recheckMutation.mutate(r.key); }}
+                    >{recheckMutation.isPending && recheckMutation.variables === r.key ? "Checking EPS…" : "Recheck with EPS"}</Button>}
                   </div>
                 </div>
               );

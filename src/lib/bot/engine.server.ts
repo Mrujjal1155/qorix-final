@@ -3068,6 +3068,25 @@ function epsView(row: any, settings: Record<string, string>) {
   return { text, kb };
 }
 
+async function noteEpsCheck(row: any, reason: unknown) {
+  try {
+    const { withEpsLastCheck } = await import("@/lib/eps-check");
+    const { data: current, error: readError } = await db.from("binance_deposits").select("id,meta")
+      .eq("id", row.id).eq("kind", "eps").eq("status", "pending").maybeSingle();
+    if (readError) {
+      console.error("EPS verification note could not be read", readError);
+      return;
+    }
+    if (!current) return;
+    const { error } = await db.from("binance_deposits")
+      .update({ meta: withEpsLastCheck(current.meta, reason) })
+      .eq("id", row.id).eq("kind", "eps").eq("status", "pending");
+    if (error) console.error("EPS verification note could not be saved", error);
+  } catch (error) {
+    console.error("EPS verification note could not be saved", error);
+  }
+}
+
 async function creditEpsRow(row: any) {
   if (!paymentAttemptOpen(row)) return { credited: false as const, message: "Payment expired. Contact support if funds were sent." };
   const { cfg } = await epsCfg();
@@ -3075,9 +3094,13 @@ async function creditEpsRow(row: any) {
   const meta = (row.meta ?? {}) as any;
   const mtid = String(meta.mtid || row.tx_id || "");
   const v = await verifyTransaction(cfg, { merchantTransactionId: mtid, epsTransactionId: meta.eps_tid ?? null });
-  if (!v.ok) return { credited: false as const, message: `⏳ Could not verify yet: ${escapeHtml(String(v.error))}` };
+  if (!v.ok) {
+    await noteEpsCheck(row, `Could not verify yet: ${String(v.error)}`);
+    return { credited: false as const, message: `⏳ Could not verify yet: ${escapeHtml(String(v.error))}` };
+  }
   const info = v.info;
   if (!isPaid(info.status)) {
+    await noteEpsCheck(row, `Payment is not confirmed yet (EPS status: ${info.status || "pending"}).`);
     return {
       credited: false as const,
       message: `⏳ Payment not confirmed yet (status: <b>${escapeHtml(info.status || "pending")}</b>). Complete the payment and try again in a minute.`,
@@ -3088,6 +3111,7 @@ async function creditEpsRow(row: any) {
     await notifyAdmins(
       `⚠️ <b>EPS underpayment</b>\nDeposit <code>${row.id}</code>\nExpected ৳${expectedBdt} · paid ৳${info.amount}`,
     );
+    await noteEpsCheck(row, `Received ৳${info.amount}, but this payment needs ৳${expectedBdt.toFixed(2)}.`);
     return {
       credited: false as const,
       message: `❌ We received ৳${info.amount} but this order needs ৳${expectedBdt.toFixed(2)}. Please contact support.`,
@@ -3096,14 +3120,20 @@ async function creditEpsRow(row: any) {
 
 
   const usd = epsWalletCredit(Number(row.amount_usdt), info.amount, expectedBdt);
-  const r = await settlePayment(
-    Number(row.telegram_id),
-    row,
-    Math.round(usd * 100) / 100,
-    String(info.epsTransactionId || info.merchantTransactionId || mtid),
-    `Auto-verified via EPS (${info.financialEntity || row.network})`,
-  );
-  return { credited: true as const, message: r.message, keyboard: r.keyboard };
+  try {
+    const r = await settlePayment(
+      Number(row.telegram_id),
+      row,
+      Math.round(usd * 100) / 100,
+      String(info.epsTransactionId || info.merchantTransactionId || mtid),
+      `Auto-verified via EPS (${info.financialEntity || row.network})`,
+    );
+    await noteEpsCheck(row, "EPS confirmed the payment; the existing settlement path finished.");
+    return { credited: true as const, message: r.message, keyboard: r.keyboard };
+  } catch (error) {
+    await noteEpsCheck(row, "EPS confirmed the payment, but settlement could not finish. The existing verification path will retry.");
+    throw error;
+  }
 }
 
 async function verifyEpsDeposit(chatId: number, id: string) {

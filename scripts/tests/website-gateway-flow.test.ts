@@ -98,6 +98,14 @@ test('provider pending and wrong amount never purchase or complete', async () =>
   matched = true; amount = 0.79; await verifyWebsiteOrderTxid(order.id);
   expect(purchases).toBe(0); expect(order.status).toBe('pending');
 });
+test('pending EPS verification saves its admin reason without settling or purchasing', async () => {
+  order.payment_method = 'eps'; order.txid = 'EPS-eps-fixture'; order.meta.bdt = 100; matched = false;
+  const result = await settleEpsPayment('eps-fixture');
+  expect(result.ok).toBe(false);
+  expect(order.status).toBe('pending');
+  expect(order.meta.eps_last_check.reason).toContain('EPS status: Pending');
+  expect(settlements).toBe(0); expect(purchases).toBe(0);
+});
 test('failed atomic payment settlement never purchases delivery', async () => {
   failSettlement = true; await verifyWebsiteOrderTxid(order.id);
   expect(purchases).toBe(0); expect(privateReceipts).toBe(0);
