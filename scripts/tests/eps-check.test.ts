@@ -1,14 +1,9 @@
 import { expect, test } from "bun:test";
-import { cleanEpsCheckReason, readEpsLastCheck, withEpsLastCheck } from "../../src/lib/eps-check";
+import { cleanEpsCheckReason, readEpsLastCheck } from "../../src/lib/eps-check";
 
-test("EPS diagnostics preserve payment metadata and never become payment flags", () => {
+test("valid EPS diagnostics expose only their timestamp and reason", () => {
   const checkedAt = "2026-12-18T09:00:00.000Z";
-  const meta = withEpsLastCheck({ mtid: "merchant-1", awaiting_payment: true }, "<b>Pending</b> at EPS", checkedAt);
-  expect(meta).toEqual({
-    mtid: "merchant-1",
-    awaiting_payment: true,
-    eps_last_check: { checked_at: checkedAt, reason: "Pending at EPS" },
-  });
+  const meta = { mtid: "merchant-1", awaiting_payment: true, eps_last_check: { checked_at: checkedAt, reason: "Pending at EPS" } };
   expect(readEpsLastCheck(meta)).toEqual({ checkedAt, reason: "Pending at EPS" });
 });
 

@@ -3395,6 +3395,10 @@ export type Database = {
         Args: { _note: string; _order_id: string }
         Returns: undefined
       }
+      record_eps_last_check: {
+        Args: { _id: string; _reason: string; _target: string }
+        Returns: undefined
+      }
       record_supplier_buy_check: {
         Args: { p_choices: number[]; p_order: string; p_stock: number }
         Returns: boolean

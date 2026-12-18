@@ -9,16 +9,6 @@ export function cleanEpsCheckReason(value: unknown): string {
   return (text || "EPS returned no verification reason.").slice(0, 500);
 }
 
-export function withEpsLastCheck(meta: unknown, reason: unknown, checkedAt = new Date().toISOString()) {
-  const base = meta && typeof meta === "object" && !Array.isArray(meta)
-    ? meta as Record<string, unknown>
-    : {};
-  return {
-    ...base,
-    eps_last_check: { checked_at: checkedAt, reason: cleanEpsCheckReason(reason) },
-  };
-}
-
 export function readEpsLastCheck(meta: unknown): EpsLastCheck | null {
   if (!meta || typeof meta !== "object" || Array.isArray(meta)) return null;
   const raw = (meta as Record<string, unknown>)["eps_last_check"];

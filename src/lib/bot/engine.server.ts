@@ -3070,17 +3070,10 @@ function epsView(row: any, settings: Record<string, string>) {
 
 async function noteEpsCheck(row: any, reason: unknown) {
   try {
-    const { withEpsLastCheck } = await import("@/lib/eps-check");
-    const { data: current, error: readError } = await db.from("binance_deposits").select("id,meta")
-      .eq("id", row.id).eq("kind", "eps").eq("status", "pending").maybeSingle();
-    if (readError) {
-      console.error("EPS verification note could not be read", readError);
-      return;
-    }
-    if (!current) return;
-    const { error } = await db.from("binance_deposits")
-      .update({ meta: withEpsLastCheck(current.meta, reason) })
-      .eq("id", row.id).eq("kind", "eps").eq("status", "pending");
+    const { cleanEpsCheckReason } = await import("@/lib/eps-check");
+    const { error } = await db.rpc("record_eps_last_check", {
+      _target: "deposit", _id: row.id, _reason: cleanEpsCheckReason(reason),
+    });
     if (error) console.error("EPS verification note could not be saved", error);
   } catch (error) {
     console.error("EPS verification note could not be saved", error);

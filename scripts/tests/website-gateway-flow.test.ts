@@ -22,6 +22,10 @@ mock.module('@/integrations/supabase/client.server', () => ({ supabaseAdmin: {
     }; return query;
   },
   async rpc(name: string, args: any) {
+    if (name === 'record_eps_last_check') {
+      order.meta = { ...order.meta, eps_last_check: { checked_at: new Date().toISOString(), reason: args._reason } };
+      return { data: null, error: null };
+    }
     if (name.startsWith('record_')) return { data: null, error: null };
     if (name.startsWith('settle_')) {
       if (failSettlement) return { data: null, error: { message: 'duplicate transaction' } };

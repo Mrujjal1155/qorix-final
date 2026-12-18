@@ -7,22 +7,15 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { resolveSiteOrigin } from "@/lib/site-url";
 import { paymentAttemptOpen } from "@/lib/payment-deadline";
-import { withEpsLastCheck } from "@/lib/eps-check";
+import { cleanEpsCheckReason } from "@/lib/eps-check";
 
 const db = supabaseAdmin as any;
 
 async function noteEpsOrderCheck(order: any, reason: unknown) {
   try {
-    const { data: current, error: readError } = await db.from("orders").select("id,meta")
-      .eq("id", order.id).eq("status", "pending").maybeSingle();
-    if (readError) {
-      console.error("EPS website verification note could not be read", readError);
-      return;
-    }
-    if (!current) return;
-    const { error } = await db.from("orders")
-      .update({ meta: withEpsLastCheck(current.meta, reason) })
-      .eq("id", order.id).eq("status", "pending");
+    const { error } = await db.rpc("record_eps_last_check", {
+      _target: "order", _id: order.id, _reason: cleanEpsCheckReason(reason),
+    });
     if (error) console.error("EPS website verification note could not be saved", error);
   } catch (error) {
     console.error("EPS website verification note could not be saved", error);
