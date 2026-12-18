@@ -35,7 +35,7 @@ export async function recheckPendingEpsPayment(key: string): Promise<EpsRecheckR
   }
 
   const { data: order, error } = await db.from("orders")
-    .select("id,status,txid,created_at,expires_at,meta").eq("id", id).maybeSingle();
+    .select("id,status,txid,created_at,meta").eq("id", id).maybeSingle();
   if (error) return { ok: false, reason: "Could not load this payment. Refresh and try again." };
   if (!order) return { ok: false, reason: "EPS payment not found." };
   if (!paymentAttemptOpen(order)) return { ok: false, reason: "This payment is no longer pending or its payment window has closed." };

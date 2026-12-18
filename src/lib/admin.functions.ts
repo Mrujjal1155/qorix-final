@@ -2562,7 +2562,7 @@ export const listGatewayPayments = createServerFn({ method: "GET" })
     const [dep, ord] = await Promise.all([
       sb.from("binance_deposits").select("id,telegram_id,kind,network,amount_usdt,status,tx_id,created_at,expires_at,meta")
         .eq("kind", data.gateway).gte("created_at", since).order("created_at", { ascending: false }).limit(1000),
-      sb.from("orders").select("id,order_no,source,customer_email,customer_name,telegram_id,product_name,quantity,total,status,txid,payment_method,created_at,expires_at,meta")
+      sb.from("orders").select("id,order_no,source,customer_email,customer_name,telegram_id,product_name,quantity,total,status,txid,payment_method,created_at,meta")
         .ilike("payment_method", data.gateway === "eps" ? "eps%" : data.gateway === "oxapay" ? "oxapay%" : "bybit%").neq("source", "telegram")
         .gte("created_at", since).order("created_at", { ascending: false }).limit(1000),
     ]);

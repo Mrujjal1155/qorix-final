@@ -11,10 +11,14 @@ const websiteCalls: unknown[][] = [];
 
 mock.module("@/integrations/supabase/client.server", () => ({ supabaseAdmin: {
   from(table: string) {
-    const query = {
-      select: () => query,
+    let failed = false;
+    const query: any = {
+      // orders has no expires_at column: selecting it makes the real read fail.
+      select: (cols: string) => { if (table === "orders" && /expires_at/.test(cols)) failed = true; return query; },
       eq: () => query,
-      maybeSingle: async () => ({ data: table === "binance_deposits" ? deposit : order, error: null }),
+      maybeSingle: async () => failed
+        ? { data: null, error: { message: "column orders.expires_at does not exist" } }
+        : { data: table === "binance_deposits" ? deposit : order, error: null },
     };
     return query;
   },
