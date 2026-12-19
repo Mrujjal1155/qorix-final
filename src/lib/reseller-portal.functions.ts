@@ -143,14 +143,15 @@ async function loadMyProducts(db: any, resellerId: string): Promise<MyProduct[]>
     .order("created_at", { ascending: false });
   const ids = (rows ?? []).map((r: any) => r.id);
   const counts: Record<string, { stock: number; sold: number }> = {};
-  if (ids.length) {
-    const { data: stock } = await db.from("stock_items").select("product_id,is_sold").in("product_id", ids);
-    for (const s of stock ?? []) {
-      const c = (counts[s.product_id] ??= { stock: 0, sold: 0 });
-      if (s.is_sold) c.sold += 1;
-      else c.stock += 1;
-    }
-  }
+  // Exact per-product counts: one combined row read stops at 1000 rows and under-reports.
+  const countOf = async (id: string, sold: boolean) => {
+    const { count } = await db.from("stock_items").select("id", { count: "exact", head: true }).eq("product_id", id).eq("is_sold", sold);
+    return Number(count ?? 0);
+  };
+  await Promise.all(ids.map(async (id: string) => {
+    const [stock, sold] = await Promise.all([countOf(id, false), countOf(id, true)]);
+    counts[id] = { stock, sold };
+  }));
   return (rows ?? []).map((r: any) => ({
     id: r.id,
     name: r.name,

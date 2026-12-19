@@ -3309,6 +3309,7 @@ export type Database = {
       }
       product_list_progress: { Args: { _admin_id: string }; Returns: Json }
       product_slugify: { Args: { _name: string }; Returns: string }
+      product_units_sold: { Args: { _product_id: string }; Returns: number }
       profile_wallet_credit: {
         Args: {
           _amount: number

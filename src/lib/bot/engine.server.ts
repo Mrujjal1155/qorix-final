@@ -2260,10 +2260,8 @@ async function productView(productId: string, chatId?: number, websiteOwner: num
       .select("id", { count: "exact", head: true })
       .eq("product_id", productId)
       .eq("is_sold", false),
-    db
-      .from("orders")
-      .select("id", { count: "exact", head: true })
-      .eq("product_id", productId),
+    // Real units sold (completed orders only), not the number of order rows.
+    import("./units-sold").then((m) => m.productUnitsSold(db, productId)).then((n) => ({ count: n })),
   ]);
   // Supplier products show the supplier's *live* number, not the last sync
   // snapshot, and the id is re-linked on the fly if the supplier rotated it.
