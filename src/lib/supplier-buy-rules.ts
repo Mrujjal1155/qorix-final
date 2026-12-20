@@ -76,6 +76,7 @@ export function supportsBuyWatch(key: string, base: string) {
       techsellpro: ['bot.techsellpro.com'],
       dantehub: ['dantehub.shop'],
       toolverio: ['api.toolverio.com'],
+      resellcore: ['resellcore.io'],
     };
     return hosts[key.toLowerCase()]?.includes(url.hostname) === true;
   } catch { return false; }

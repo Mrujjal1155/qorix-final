@@ -3,6 +3,7 @@
 import { isInsightStore, insightBalance, insightProducts, insightOrder } from "./insight.server";
 import { isDanteHub, danteBalance, danteProducts, danteOrder, danteOrderStatus } from "./dantehub.server";
 import { isToolverio, toolverioBalance, toolverioProducts, toolverioOrder, toolverioOrderStatus } from "./toolverio.server";
+import { isResellCore, resellCoreBalance, resellCoreProducts, resellCoreOrder, resellCoreOrderStatus } from "./resellcore.server";
 import { isPremiumBhai, premiumBhaiBalance, premiumBhaiProducts, premiumBhaiOrder } from "./premiumbhai.server";
 import { supplierOrderState, supplierOrderWaiting } from "./customer-inputs";
 
@@ -623,7 +624,8 @@ export function supplierReplaysRequestId(s: SupplierRow): boolean {
   // Dantehub returns the original order for a repeated `ref` (duplicate: true).
   // Toolverio returns the same order for a repeated Idempotency-Key with the same body.
   // PremiumBhai documents its idempotency key as preventing duplicate charges on retry.
-  return isTechSellPro(s) || isDanteHub(s) || isToolverio(s) || isPremiumBhai(s);
+  // ResellCore returns the same order (replayed: true) for a repeated Idempotency-Key and body.
+  return isTechSellPro(s) || isDanteHub(s) || isToolverio(s) || isPremiumBhai(s) || isResellCore(s);
 }
 
 /** Routeis documents GET /orders?externalOrderId=... for lost responses. */
@@ -800,6 +802,10 @@ export async function supplierPing(s: SupplierRow) {
     await premiumBhaiBalance(s);
     return { ok: true as const, status: "active" };
   }
+  if (isResellCore(s)) {
+    await resellCoreBalance(s);
+    return { ok: true as const, status: "active" };
+  }
   if (isToolverio(s)) {
     await toolverioBalance(s);
     return { ok: true as const, status: "active" };
@@ -884,6 +890,7 @@ export async function supplierBalance(s: SupplierRow) {
   if (isInsightStore(s)) return insightBalance(s);
   if (isDanteHub(s)) return danteBalance(s);
   if (isToolverio(s)) return toolverioBalance(s);
+  if (isResellCore(s)) return resellCoreBalance(s);
   if (isPremiumBhai(s)) return premiumBhaiBalance(s);
   if (isTechSellPro(s)) {
     const j = await call(s, actionPath("balance"));
@@ -922,6 +929,7 @@ export async function supplierProducts(s: SupplierRow): Promise<SupplierProduct[
   if (isInsightStore(s)) return insightProducts(s);
   if (isDanteHub(s)) return danteProducts(s);
   if (isToolverio(s)) return toolverioProducts(s);
+  if (isResellCore(s)) return resellCoreProducts(s);
   if (isPremiumBhai(s)) return premiumBhaiProducts(s);
   if (isTechSellPro(s)) {
     const inrPerUsd = Number(s.cost_conversion_rate);
@@ -1222,6 +1230,8 @@ export async function supplierOrder(
   if (isInsightStore(s)) return insightOrder(s, externalId, qty, idempotencyKey, opts.oneShot === true);
   if (isToolverio(s))
     return toolverioOrder(s, externalId, qty, idempotencyKey, { customerInputs: opts.customerInputs ?? null, oneShot: opts.oneShot === true });
+  if (isResellCore(s))
+    return resellCoreOrder(s, externalId, qty, idempotencyKey, { customerInputs: opts.customerInputs ?? null, oneShot: opts.oneShot === true });
   if (isPremiumBhai(s)) {
     const placed = await premiumBhaiOrder(s, externalId, qty, idempotencyKey);
     return { code: placed.code, items: splitBulkDelivery(placed.items.map(formatDeliveryItem).filter(Boolean), qty) };
@@ -1473,6 +1483,7 @@ export async function supplierOrder(
  */
 export async function supplierOrderStatus(s: SupplierRow, code: string) {
   if (isToolverio(s)) return toolverioOrderStatus(s, code);
+  if (isResellCore(s)) return resellCoreOrderStatus(s, code);
   if (isDanteHub(s)) {
     const { qty, ...read } = await danteOrderStatus(s, code);
     return { ...read, items: qty > 0 ? splitBulkDelivery(read.items, qty) : read.items, instructions: null };
@@ -1679,7 +1690,7 @@ export type SupplierAnnouncement = {
 /** Candidate announcement endpoints per API dialect. */
 function announcementPaths(s: SupplierRow): string[] {
   if (isCanboso(s)) return ["/api/v2/telegram-buyer/announcements"];
-  if (isRouteis(s) || isTechSellPro(s) || isDanteHub(s) || isToolverio(s) || isPremiumBhai(s)) return [];
+  if (isRouteis(s) || isTechSellPro(s) || isDanteHub(s) || isToolverio(s) || isPremiumBhai(s) || isResellCore(s)) return [];
   if (isPrimeLabs(s)) return [];
   if (isActionDialect(s)) return [actionPath("announcements"), actionPath("notices")];
   return ["/v1/announcements", "/api/announcements"];
