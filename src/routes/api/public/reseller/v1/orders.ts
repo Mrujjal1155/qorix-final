@@ -46,7 +46,7 @@ export const Route = createFileRoute("/api/public/reseller/v1/orders")({
         const bodyRef = typeof bodyKey === "string" && bodyKey.trim() ? bodyKey.trim() : null;
         if (headerKey && bodyRef && headerKey !== bodyRef) return core.fail("Idempotency-Key header and idempotency_key/external_ref must match", 409, { code: "idempotency_mismatch" });
         const ref = headerKey ?? bodyRef;
-        if (quantity === null) return core.fail("quantity must be a whole number from 1 to 50");
+        if (quantity === null) return core.fail("quantity must be a positive whole number");
         const inputs = isOrderRequestObject(body["customer_inputs"]) ? body["customer_inputs"] : {};
         const rawEmail = body["customer_email"] ?? body["email"] ?? inputs["email"];
         const email = typeof rawEmail === "string" && rawEmail.trim() ? rawEmail.trim().slice(0, 254) : null;

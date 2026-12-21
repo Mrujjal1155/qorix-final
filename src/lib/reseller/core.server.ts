@@ -277,7 +277,7 @@ export function publicProduct(
     stock_known: true,
     stock_unlimited: p.delivery_type !== "auto" && !p.manual_stock_limited,
     min_qty: 1,
-    max_qty: 50,
+    max_qty: 100000,
     units_per_item: 1,
     featured_rank: Number(p.featured_rank ?? 0),
     sort_order: Number(p.sort_order ?? 0),
@@ -347,7 +347,7 @@ export async function purchase(
   reseller: Reseller,
   input: { product_id: string; quantity: number; external_ref?: string | null; customer_name?: string | null; customer_email?: string | null; customer_inputs?: unknown; channel: Channel },
 ) {
-  const qty = Math.max(1, Math.min(50, Math.floor(Number(input.quantity) || 1)));
+  const qty = Math.max(1, Math.floor(Number(input.quantity) || 1));
 
   if (input.external_ref) {
     const { data: dup } = await db

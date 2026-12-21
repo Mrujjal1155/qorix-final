@@ -370,7 +370,7 @@ X-API-Key: YOUR_API_KEY`}</Code>
             </ul>
             <h3 className="pt-2 font-semibold text-foreground">Quantity and stock</h3>
             <ul className="list-disc space-y-1 pl-5">
-              <li><C>quantity</C> is a whole number from <b>1 to 50</b> per order. Anything else (0, 51, 2.5, "abc") is rejected with <C>400</C> and nothing is charged.</li>
+              <li><C>quantity</C> is a whole number per order, limited only by available stock. Anything else (0, 2.5, "abc") is rejected with <C>400</C> and nothing is charged.</li>
               <li><C>stock</C> is the sellable count right now; <C>in_stock</C> tells you if the product can be ordered.</li>
               <li><C>price</C> is <b>your</b> price after your reseller discount — that is what your balance pays.</li>
             </ul>
@@ -440,7 +440,7 @@ X-API-Key: YOUR_API_KEY`}</Code>
                   [<C key="f">quick_guide / important_note</C>, "instructions to show your buyer"],
                   [<C key="g">delivery_time, badge, image_url, emoji</C>, "display helpers (may be null)"],
                   [<C key="h">flash_sale_ends_at / old_price</C>, "flash sale end time and crossed-out price (may be null)"],
-                  [<C key="j">min_qty / max_qty / units_per_item</C>, "allowed quantity per order (1–50) and units per item (1)"],
+                  [<C key="j">min_qty / max_qty / units_per_item</C>, "allowed quantity per order (limited by available stock) and units per item (1)"],
                   [<C key="k">stock_known / stock_unlimited</C>, "true when the count is exact / when the product has no stock limit"],
                   [<C key="i">own</C>, "true for products you upload yourself (price 0)"],
                 ]}
@@ -461,7 +461,7 @@ X-API-Key: YOUR_API_KEY`}</Code>
                 head={["Body field", "Required", "Meaning"]}
                 rows={[
                   [<C key="1">product_id</C>, "yes", "product id from /products"],
-                  [<C key="2">quantity</C>, "no", "1–50, default 1 (qty also accepted)"],
+                  [<C key="2">quantity</C>, "no", "positive whole number, default 1 (qty also accepted)"],
                   [<C key="3">external_ref</C>, "recommended", "your own unique order id (max 120 chars) — prevents duplicates. Same as the Idempotency-Key header or idempotency_key field"],
                   [<C key="4">customer_email</C>, "only if needed", "buyer email for products that need it (see below)"],
                   [<C key="5">customer_name</C>, "no", "buyer name for your records (max 80 chars)"],
